@@ -6376,28 +6376,28 @@ static QDF_STATUS wlan_fw_event_msg_list_enqueue_flt_hdl(
 }
 #endif
 
-static struct msg_elem *
-wlan_fw_event_msg_list_dequeue(struct uc_op_work_struct *uc_op_work)
+static bool
+wlan_fw_event_msg_list_dequeue(struct uc_op_work_struct *uc_op_work,
+			       struct msg_elem *msg)
 {
 	uint16_t hp, tp;
 	struct op_msg_list *list = uc_op_work->msg_list;
-	struct msg_elem *msg;
 
 	qdf_spin_lock_bh(&list->lock);
 	tp = list->tp;
 	hp = list->hp;
 	if (tp == hp) {
 		qdf_spin_unlock_bh(&list->lock);
-		return NULL;
+		return false;
 	}
 
 	ipa_debug("dequeue msg from the list");
-	msg = &list->entries[tp++];
+	*msg = list->entries[tp++];
 	tp &= (list->list_size - 1);
 	list->tp = tp;
 	qdf_spin_unlock_bh(&list->lock);
 	ipa_debug("tp value %d", tp);
-	return msg;
+	return true;
 }
 
 /**
@@ -6412,7 +6412,7 @@ static void __wlan_ipa_uc_fw_op_event_handler(void *data)
 	struct uc_op_work_struct *uc_op_work =
 				(struct uc_op_work_struct *)data;
 	struct wlan_ipa_priv *ipa_ctx = uc_op_work->ipa_priv_bp;
-	struct msg_elem *notify_msg;
+	struct msg_elem notify_msg;
 
 	if (!(uc_op_work->flag & WLAN_IPA_FLAG_MSG_USES_LIST)) {
 		msg = uc_op_work->msg;
@@ -6421,9 +6421,8 @@ static void __wlan_ipa_uc_fw_op_event_handler(void *data)
 		wlan_ipa_uc_op_cb(msg, ipa_ctx);
 	} else if (uc_op_work->flag & WLAN_IPA_FLAG_MSG_USES_LIST_FLT_DEL) {
 		ipa_debug("filter delete notification");
-		notify_msg = wlan_fw_event_msg_list_dequeue(uc_op_work);
 		qdf_event_set(&ipa_ctx->ipa_ctrl_flt_rm_shutdown_evt);
-		while (notify_msg) {
+		while (wlan_fw_event_msg_list_dequeue(uc_op_work, &notify_msg)) {
 			msg = qdf_mem_malloc(sizeof(*msg));
 			if (!msg) {
 				ipa_err("Message memory allocation failed");
@@ -6431,33 +6430,30 @@ static void __wlan_ipa_uc_fw_op_event_handler(void *data)
 			}
 
 			msg->ctrl_del_hdl =
-				notify_msg->hdl;
+				notify_msg.hdl;
 			msg->op_code =
-				notify_msg->op_code;
-			msg->rsvd_snd = notify_msg->result;
+				notify_msg.op_code;
+			msg->rsvd_snd = notify_msg.result;
 			ipa_debug("posted msg %d", msg->op_code);
 			wlan_ipa_uc_op_cb(msg, ipa_ctx);
-			notify_msg =
-				 wlan_fw_event_msg_list_dequeue(uc_op_work);
 		}
 
 	} else {
 		ipa_debug("dequeuing msg from list");
-		notify_msg = wlan_fw_event_msg_list_dequeue(uc_op_work);
-		while (notify_msg) {
+		while (wlan_fw_event_msg_list_dequeue(uc_op_work, &notify_msg)) {
 			msg = qdf_mem_malloc(sizeof(*msg));
 			if (!msg) {
 				ipa_err("Message memory allocation failed");
-				return;
+				/* Dequeue transferred ownership of this packet. */
+				qdf_nbuf_free(notify_msg.nbuf);
+				continue;
 			}
 
-			msg->op_code = notify_msg->op_code;
-			msg->nbuf = notify_msg->nbuf;
-			msg->vdev_id = notify_msg->vdev_id;
+			msg->op_code = notify_msg.op_code;
+			msg->nbuf = notify_msg.nbuf;
+			msg->vdev_id = notify_msg.vdev_id;
 			ipa_debug("posted msg %d", msg->op_code);
 			wlan_ipa_uc_op_cb(msg, ipa_ctx);
-			notify_msg =
-				wlan_fw_event_msg_list_dequeue(uc_op_work);
 		}
 	}
 }
@@ -6520,6 +6516,8 @@ QDF_STATUS wlan_ipa_uc_ol_init(struct wlan_ipa_priv *ipa_ctx,
 			       qdf_device_t osdev)
 {
 	uint8_t i;
+	uint8_t initialized_work = 0;
+	uint8_t prepared_work = 0;
 	QDF_STATUS status = QDF_STATUS_SUCCESS;
 
 	if (!wlan_ipa_uc_is_enabled(ipa_ctx->config))
@@ -6548,7 +6546,10 @@ QDF_STATUS wlan_ipa_uc_ol_init(struct wlan_ipa_priv *ipa_ctx,
 	for (i = 0; i < WLAN_IPA_UC_OPCODE_MAX; i++) {
 		ipa_ctx->uc_op_work[i].osdev = osdev;
 		ipa_ctx->uc_op_work[i].msg = NULL;
+		ipa_ctx->uc_op_work[i].msg_list = NULL;
+		ipa_ctx->uc_op_work[i].flag = 0;
 		ipa_ctx->uc_op_work[i].ipa_priv_bp = ipa_ctx;
+		prepared_work++;
 		if (i == WLAN_IPA_CTRL_TX_REINJECT ||
 		    i == WLAN_IPA_CTRL_FILTER_DEL_NOTIFY) {
 			ipa_ctx->uc_op_work[i].msg_list = qdf_mem_malloc(
@@ -6557,23 +6558,32 @@ QDF_STATUS wlan_ipa_uc_ol_init(struct wlan_ipa_priv *ipa_ctx,
 						WLAN_IPA_FLAG_MSG_USES_LIST;
 			if (!ipa_ctx->uc_op_work[i].msg_list) {
 				ipa_err("msg list struct memory allocation failed");
+				status = QDF_STATUS_E_NOMEM;
+				goto free_res;
 			} else {
+				qdf_spinlock_create(&ipa_ctx->uc_op_work[i].
+						    msg_list->lock);
 				ipa_ctx->uc_op_work[i].msg_list->entries =
 				   qdf_mem_malloc(
 					WLAN_IPA_MSG_LIST_SIZE_MAX * sizeof(
 						struct msg_elem));
 				ipa_ctx->uc_op_work[i].msg_list->list_size =
 						WLAN_IPA_MSG_LIST_SIZE_MAX;
-				if (!ipa_ctx->uc_op_work[i].msg_list->entries)
+				if (!ipa_ctx->uc_op_work[i].msg_list->entries) {
 					ipa_err("msg list memory allocation failed");
-				qdf_spinlock_create(&ipa_ctx->uc_op_work[i].
-						    msg_list->lock);
+					status = QDF_STATUS_E_NOMEM;
+					goto free_res;
+				}
 			}
 		}
+	}
 
+	/* All queues must exist before a UC-ready callback can schedule work. */
+	for (i = 0; i < WLAN_IPA_UC_OPCODE_MAX; i++) {
 		qdf_create_work(0, &ipa_ctx->uc_op_work[i].work,
 				wlan_ipa_uc_fw_op_event_handler,
 				&ipa_ctx->uc_op_work[i]);
+		initialized_work++;
 	}
 
 	if (ipa_ctx->uc_loaded && !ipa_ctx->uc_load_handled) {
@@ -6603,6 +6613,14 @@ QDF_STATUS wlan_ipa_uc_ol_init(struct wlan_ipa_priv *ipa_ctx,
 		if (status) {
 			ipa_log_err("Failure to map Tx buffers for IPA(status=%d)",
 				    status);
+			/* Match the asynchronous UC-ready path's unwind. */
+			cdp_ipa_cleanup(ipa_ctx->dp_soc, IPA_DEF_PDEV_ID,
+					ipa_ctx->tx_pipe_handle,
+					ipa_ctx->rx_pipe_handle, ipa_ctx->hdl);
+			if (wlan_ipa_uc_sta_is_enabled(ipa_ctx->config)) {
+				qdf_cancel_work(&ipa_ctx->mcc_work);
+				wlan_ipa_teardown_sys_pipe(ipa_ctx);
+			}
 			goto free_res;
 		}
 		ipa_log_info("TX buffers mapped to IPA");
@@ -6612,6 +6630,7 @@ QDF_STATUS wlan_ipa_uc_ol_init(struct wlan_ipa_priv *ipa_ctx,
 		wlan_ipa_init_metering(ipa_ctx);
 		if (wlan_ipa_init_perf_level(ipa_ctx) != QDF_STATUS_SUCCESS)
 			ipa_err("Failed to init perf level");
+		ipa_ctx->uc_load_handled = true;
 	}
 
 	cdp_ipa_register_op_cb(ipa_ctx->dp_soc, IPA_DEF_PDEV_ID,
@@ -6621,8 +6640,11 @@ QDF_STATUS wlan_ipa_uc_ol_init(struct wlan_ipa_priv *ipa_ctx,
 
 free_res:
 	ipa_log_debug("failure case: free allocated resources");
-	for (i = 0; i < WLAN_IPA_UC_OPCODE_MAX; i++) {
-		qdf_cancel_work(&ipa_ctx->uc_op_work[i].work);
+	for (i = 0; i < prepared_work; i++) {
+		if (i < initialized_work)
+			qdf_cancel_work(&ipa_ctx->uc_op_work[i].work);
+		qdf_mem_free(ipa_ctx->uc_op_work[i].msg);
+		ipa_ctx->uc_op_work[i].msg = NULL;
 		if (i == WLAN_IPA_CTRL_TX_REINJECT ||
 		    i == WLAN_IPA_CTRL_FILTER_DEL_NOTIFY) {
 			if (!ipa_ctx->uc_op_work[i].msg_list) {
@@ -6634,6 +6656,7 @@ free_res:
 				qdf_spinlock_destroy(&ipa_ctx->uc_op_work[i].
 					     msg_list->lock);
 				qdf_mem_free(ipa_ctx->uc_op_work[i].msg_list);
+				ipa_ctx->uc_op_work[i].msg_list = NULL;
 			}
 		}
 	}
@@ -6659,6 +6682,7 @@ static void wlan_ipa_cleanup_pending_event(struct wlan_ipa_priv *ipa_ctx)
 
 QDF_STATUS wlan_ipa_uc_ol_deinit(struct wlan_ipa_priv *ipa_ctx)
 {
+	struct msg_elem pending;
 	QDF_STATUS status = QDF_STATUS_SUCCESS;
 	int i;
 
@@ -6678,12 +6702,23 @@ QDF_STATUS wlan_ipa_uc_ol_deinit(struct wlan_ipa_priv *ipa_ctx)
 		ipa_ctx->uc_op_work[i].msg = NULL;
 		if (i == WLAN_IPA_CTRL_TX_REINJECT ||
 		    i == WLAN_IPA_CTRL_FILTER_DEL_NOTIFY) {
-			qdf_mem_free(ipa_ctx->uc_op_work[i].msg_list->entries);
-			qdf_spinlock_destroy(&ipa_ctx->uc_op_work[i].
-					     msg_list->lock);
-			qdf_mem_free(ipa_ctx->uc_op_work[i].msg_list);
+			if (ipa_ctx->uc_op_work[i].msg_list) {
+				/* Cancelled work may still own queued packets. */
+				if (i == WLAN_IPA_CTRL_TX_REINJECT) {
+					while (wlan_fw_event_msg_list_dequeue(
+						&ipa_ctx->uc_op_work[i], &pending))
+						qdf_nbuf_free(pending.nbuf);
+				}
+				qdf_mem_free(ipa_ctx->uc_op_work[i].msg_list->entries);
+				qdf_spinlock_destroy(&ipa_ctx->uc_op_work[i].
+						     msg_list->lock);
+				qdf_mem_free(ipa_ctx->uc_op_work[i].msg_list);
+				ipa_ctx->uc_op_work[i].msg_list = NULL;
+			}
 		}
 	}
+	/* UC-ready work is drained; no new vote should use the closing pipes. */
+	ipa_ctx->uc_load_handled = false;
 	cdp_ipa_iounmap_doorbell_vaddr(ipa_ctx->dp_soc, IPA_DEF_PDEV_ID);
 
 	if (true == ipa_ctx->uc_loaded) {
