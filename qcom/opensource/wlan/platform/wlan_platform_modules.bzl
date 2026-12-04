@@ -169,6 +169,11 @@ def _define_modules_for_target_variant(target, variant):
             deps += [
                     soc_label("{}/drivers/soc/qcom/minidump".format(tv)),
                 ]
+        if target == "canoe":
+            deps += [
+                soc_label("hwid_headers"),
+                soc_label("{}/drivers/misc/hwid".format(tv)),
+            ]
         ddk_module(
             name = "{}_cnss2".format(tv),
             srcs = native.glob([

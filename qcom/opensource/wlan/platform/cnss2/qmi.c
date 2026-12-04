@@ -14,6 +14,7 @@
 #include "main.h"
 #include "qmi.h"
 #include "genl.h"
+#include "hwid.h"
 
 #define WLFW_SERVICE_INS_ID_V01		1
 #define WLFW_CLIENT_ID			0x4b4e454c
@@ -22,11 +23,46 @@
 #define ELF_BDF_FILE_NAME_GF		"bdwlang.elf"
 #define ELF_BDF_FILE_NAME_PREFIX	"bdwlan.e"
 #define ELF_BDF_FILE_NAME_GF_PREFIX	"bdwlang.e"
+
+#define CNSS_HWID_PROJECT_P2		1 /* popsicle */
+#define CNSS_HWID_PROJECT_P3		2 /* pudding */
+#define CNSS_HWID_PROJECT_Q200		3 /* pandora */
+#define CNSS_HWID_PROJECT_P11U		4 /* myron */
+#define CNSS_HWID_PROJECT_P1		5 /* nezha */
+#define CNSS_HWID_PROJECT_P1A		6 /* pecan */
+#define CNSS_HWID_PROJECT_P8		7 /* pixiu */
+#define CNSS_HWID_PROJECT_P3S		8 /* byron */
+#define CNSS_HWID_PROJECT_Q11		9 /* athens */
+#define CNSS_HWID_PROJECT_SONGYUAN	11 /* songyuan */
+
+#define ELF_BDF_FILE_NAME_P2		"bd_p2.elf"
+#define ELF_BDF_FILE_NAME_P2_GLOBAL	"bd_p2gl.elf"
+#define ELF_BDF_FILE_NAME_P3		"bd_p3.elf"
+#define ELF_BDF_FILE_NAME_P3_GLOBAL	"bd_p3gl.elf"
+#define ELF_BDF_FILE_NAME_P3_INDIA	"bd_p3in.elf"
+#define ELF_BDF_FILE_NAME_Q200		"bd_q200.elf"
+#define ELF_BDF_FILE_NAME_Q200_GLOBAL	"bd_q200gl.elf"
+#define ELF_BDF_FILE_NAME_P11U		"bd_p11u.elf"
+#define ELF_BDF_FILE_NAME_P11U_GLOBAL	"bd_p11ugl.elf"
+#define ELF_BDF_FILE_NAME_P11U_INDIA	"bd_p11uin.elf"
+#define ELF_BDF_FILE_NAME_P1		"bd_p1.elf"
+#define ELF_BDF_FILE_NAME_P1_GLOBAL	"bd_p1gl.elf"
+#define ELF_BDF_FILE_NAME_P1_INDIA	"bd_p1in.elf"
+#define ELF_BDF_FILE_NAME_P1A		"bd_p1a.elf"
+#define ELF_BDF_FILE_NAME_P8		"bd_p8.elf"
+#define ELF_BDF_FILE_NAME_P3S		"bd_p3s.elf"
+#define ELF_BDF_FILE_NAME_P3S_GLOBAL	"bd_p3sgl.elf"
+#define ELF_BDF_FILE_NAME_Q11		"bd_q11.elf"
+#define ELF_BDF_FILE_NAME_Q11_GLOBAL	"bd_q11gl.elf"
+#define ELF_BDF_FILE_NAME_SONGYUAN	"bd_songyuan.elf"
+#define ELF_BDF_FILE_NAME_SONGYUAN_GLOBAL "bd_songyuangl.elf"
+
 #define BIN_BDF_FILE_NAME		"bdwlan.bin"
 #define BIN_BDF_FILE_NAME_GF		"bdwlang.bin"
 #define BIN_BDF_FILE_NAME_PREFIX	"bdwlan.b"
 #define BIN_BDF_FILE_NAME_GF_PREFIX	"bdwlang.b"
 #define REGDB_FILE_NAME			"regdb.bin"
+#define REGDB_FILE_NAME_XIAOMI		"regdb_xiaomi.bin"
 #define HDS_FILE_NAME			"hds.bin"
 #define CHIP_ID_GF_MASK			0x10
 
@@ -885,6 +921,8 @@ static int cnss_get_bdf_file_name(struct cnss_plat_data *plat_priv,
 {
 	char filename_tmp[MAX_FIRMWARE_NAME_LEN];
 	int ret = 0;
+	uint32_t hw_country_ver = get_hw_country_version();
+	uint32_t hw_platform_ver = get_hw_version_platform();
 
 	switch (bdf_type) {
 	case CNSS_BDF_ELF:
@@ -895,12 +933,80 @@ static int cnss_get_bdf_file_name(struct cnss_plat_data *plat_priv,
 				    filename_tmp, filename_len);
 		/* Board ID will be equal or less than 0xFF in GF mask case */
 		} else if (plat_priv->board_info.board_id == 0xFF) {
-			if (plat_priv->chip_info.chip_id & CHIP_ID_GF_MASK)
+			if (plat_priv->chip_info.chip_id & CHIP_ID_GF_MASK) {
 				snprintf(filename_tmp, filename_len,
 					 ELF_BDF_FILE_NAME_GF);
-			else
-				snprintf(filename_tmp, filename_len,
-					 ELF_BDF_FILE_NAME);
+			} else {
+				const char *bdf_name = ELF_BDF_FILE_NAME;
+
+				switch (hw_platform_ver) {
+				case CNSS_HWID_PROJECT_P2:
+					if (hw_country_ver == (uint32_t)CountryGlobal)
+						bdf_name = ELF_BDF_FILE_NAME_P2_GLOBAL;
+					else
+						bdf_name = ELF_BDF_FILE_NAME_P2;
+					break;
+				case CNSS_HWID_PROJECT_P3:
+					if (hw_country_ver == (uint32_t)CountryIndia)
+						bdf_name = ELF_BDF_FILE_NAME_P3_INDIA;
+					else if (hw_country_ver == (uint32_t)CountryGlobal)
+						bdf_name = ELF_BDF_FILE_NAME_P3_GLOBAL;
+					else
+						bdf_name = ELF_BDF_FILE_NAME_P3;
+					break;
+				case CNSS_HWID_PROJECT_Q200:
+					if (hw_country_ver == (uint32_t)CountryGlobal)
+						bdf_name = ELF_BDF_FILE_NAME_Q200_GLOBAL;
+					else
+						bdf_name = ELF_BDF_FILE_NAME_Q200;
+					break;
+				case CNSS_HWID_PROJECT_P11U:
+					if (hw_country_ver == (uint32_t)CountryIndia)
+						bdf_name = ELF_BDF_FILE_NAME_P11U_INDIA;
+					else if (hw_country_ver == (uint32_t)CountryGlobal)
+						bdf_name = ELF_BDF_FILE_NAME_P11U_GLOBAL;
+					else
+						bdf_name = ELF_BDF_FILE_NAME_P11U;
+					break;
+				case CNSS_HWID_PROJECT_P1:
+					if (hw_country_ver == (uint32_t)CountryIndia)
+						bdf_name = ELF_BDF_FILE_NAME_P1_INDIA;
+					else if (hw_country_ver == (uint32_t)CountryGlobal)
+						bdf_name = ELF_BDF_FILE_NAME_P1_GLOBAL;
+					else
+						bdf_name = ELF_BDF_FILE_NAME_P1;
+					break;
+				case CNSS_HWID_PROJECT_P1A:
+					bdf_name = ELF_BDF_FILE_NAME_P1A;
+					break;
+				case CNSS_HWID_PROJECT_P8:
+					bdf_name = ELF_BDF_FILE_NAME_P8;
+					break;
+				case CNSS_HWID_PROJECT_P3S:
+					if (hw_country_ver == (uint32_t)CountryGlobal)
+						bdf_name = ELF_BDF_FILE_NAME_P3S_GLOBAL;
+					else
+						bdf_name = ELF_BDF_FILE_NAME_P3S;
+					break;
+				case CNSS_HWID_PROJECT_Q11:
+					if (hw_country_ver == (uint32_t)CountryGlobal)
+						bdf_name = ELF_BDF_FILE_NAME_Q11_GLOBAL;
+					else
+						bdf_name = ELF_BDF_FILE_NAME_Q11;
+					break;
+				case CNSS_HWID_PROJECT_SONGYUAN:
+					if (hw_country_ver == (uint32_t)CountryGlobal)
+						bdf_name = ELF_BDF_FILE_NAME_SONGYUAN_GLOBAL;
+					else
+						bdf_name = ELF_BDF_FILE_NAME_SONGYUAN;
+					break;
+				default:
+					bdf_name = ELF_BDF_FILE_NAME;
+					break;
+				}
+				snprintf(filename_tmp, filename_len, "%s",
+					 bdf_name);
+			}
 		} else if (plat_priv->board_info.board_id < 0xFF) {
 			if (plat_priv->chip_info.chip_id & CHIP_ID_GF_MASK)
 				snprintf(filename_tmp, filename_len,
@@ -942,7 +1048,7 @@ static int cnss_get_bdf_file_name(struct cnss_plat_data *plat_priv,
 		}
 		break;
 	case CNSS_BDF_REGDB:
-		snprintf(filename_tmp, filename_len, REGDB_FILE_NAME);
+		snprintf(filename_tmp, filename_len, REGDB_FILE_NAME_XIAOMI);
 		break;
 	case CNSS_BDF_HDS:
 		snprintf(filename_tmp, filename_len, HDS_FILE_NAME);
