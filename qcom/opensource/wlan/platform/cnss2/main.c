@@ -8456,3 +8456,4 @@ module_exit(cnss_exit);
 
 MODULE_LICENSE("GPL v2");
 MODULE_DESCRIPTION("CNSS2 Platform Driver");
+MODULE_SOFTDEP("pre: pinctrl-spmi-gpio");
