@@ -39,5 +39,6 @@ def define_canoe():
                     "CONFIG_MSM_SDE_ROTATOR",
                     "CONFIG_MSM_SDE_ROTATOR_EVTLOG_DEBUG",
                     "MI_DISPLAY_MODIFY",
+                    "CONFIG_VIS_DISPLAY_V1",
                 ],
             )

@@ -20,7 +20,7 @@
 #include "mi_dsi_display.h"
 #include "mi_sde_connector.h"
 #include "mi_panel_id.h"
-#ifdef CONFIG_VIS_DISPLAY
+#ifdef CONFIG_VIS_DISPLAY_V1
 #include "vis_display.h"
 #endif
 
@@ -80,7 +80,7 @@ static irqreturn_t mi_esd_err_irq_handle(int irq, void *data)
 
 		if (power_mode == SDE_MODE_DPMS_ON ||
 			power_mode == SDE_MODE_DPMS_LP1) {
-#ifdef CONFIG_VIS_DISPLAY
+#ifdef CONFIG_VIS_DISPLAY_V1
 			if (is_mi_dev_support_nova()) {
 				DISP_INFO("[ESD]call vis_mi_esd_resetAB\n");
 				vis_mi_esd_resetAB();
@@ -136,7 +136,7 @@ int mi_sde_connector_register_esd_irq(struct sde_connector *c_conn)
 					display->display_type);
 				disable_irq(display->panel->mi_cfg.esd_err_irq);
 			}
-#ifdef CONFIG_VIS_DISPLAY
+#ifdef CONFIG_VIS_DISPLAY_V1
 			if (is_mi_dev_support_nova()) {
 				vis_mi_esd_recover_handle_notify(mi_esd_err_irq_handle);
 			}

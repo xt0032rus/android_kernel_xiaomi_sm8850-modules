@@ -26,7 +26,7 @@
 #include "mi_sde_connector.h"
 #endif
 
-#ifdef CONFIG_VIS_DISPLAY
+#ifdef CONFIG_VIS_DISPLAY_V1
 #include "vis_display.h"
 #endif
 
@@ -1601,7 +1601,7 @@ int dsi_conn_post_kickoff(struct drm_connector *connector,
 			dsi_ctrl_setup_avr(display->ctrl[i].ctrl, enable);
 	}
 
-#ifdef CONFIG_VIS_DISPLAY
+#ifdef CONFIG_VIS_DISPLAY_V1
 	if (is_mi_dev_support_nova()) {
 		mi_sde_connector_send_emv_queue_work(connector);
 	}

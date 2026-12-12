@@ -34,7 +34,7 @@
 #include "mi_disp_lhbm.h"
 #endif
 #include "hfi_connector.h"
-#ifdef CONFIG_VIS_DISPLAY
+#ifdef CONFIG_VIS_DISPLAY_V1
 #include "vis_display.h"
 #endif
 
@@ -4088,7 +4088,7 @@ int sde_connector_esd_status(struct drm_connector *conn)
 	if (ret <= 0) {
 		/* cancel if any pending esd work */
 		sde_connector_schedule_status_work(conn, false);
-#ifdef CONFIG_VIS_DISPLAY
+#ifdef CONFIG_VIS_DISPLAY_V1
 		if (is_mi_dev_support_nova()) {
 			DISP_INFO("[ESD] call vis_mi_esd_resetAB\n");
 			vis_mi_esd_resetAB();
@@ -4982,7 +4982,7 @@ struct drm_connector *sde_connector_init(struct drm_device *dev,
 	mi_sde_connector_register_esd_irq(c_conn);
 #endif
 
-#ifdef CONFIG_VIS_DISPLAY
+#ifdef CONFIG_VIS_DISPLAY_V1
 	if (is_mi_dev_support_nova()) {
 		if (c_conn->connector_type == DRM_MODE_CONNECTOR_DSI) {
 			vis_display_ops_update_sde_connector(c_conn);

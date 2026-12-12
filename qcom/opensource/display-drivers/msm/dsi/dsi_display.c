@@ -39,6 +39,9 @@
 #include "dsi_hfi.h"
 #include "dsi_display_hfi.h"
 #include "hfi_defs_display.h"
+#ifdef CONFIG_VIS_DISPLAY_V1
+#include "vis_display.h"
+#endif
 
 #define to_dsi_display(x) container_of(x, struct dsi_display, host)
 #define INT_BASE_10 10
@@ -1633,6 +1636,13 @@ int dsi_display_set_power(struct drm_connector *connector,
 		if ((display->panel->power_mode == SDE_MODE_DPMS_LP1) ||
 			(display->panel->power_mode == SDE_MODE_DPMS_LP2))
 			rc = dsi_panel_set_nolp(display->panel);
+
+#if defined(CONFIG_VIS_DISPLAY_V1) && defined(MI_DISPLAY_MODIFY)
+		if (!rc && is_mi_dev_support_nova()) {
+			DSI_INFO("[ESD] call vis_mi_esd_recover_usecase\n");
+			vis_mi_esd_recover_usecase();
+		}
+#endif
 
 		break;
 	case SDE_MODE_DPMS_OFF:
@@ -6706,6 +6716,11 @@ int dsi_display_dev_probe(struct platform_device *pdev)
 	if (rc)
 		goto end;
 
+#ifdef CONFIG_VIS_DISPLAY_V1
+	if (is_mi_dev_support_nova())
+		vis_display_ops_send_mipi_cmd_notify(mi_dsi_display_cmd_write);
+#endif
+
 	return 0;
 end:
 	if (boot_disp) {
@@ -8764,6 +8779,11 @@ int dsi_display_set_mode(struct dsi_display *display,
 		return -EINVAL;
 	}
 
+#ifdef CONFIG_VIS_DISPLAY_V1
+	if (is_mi_dev_support_nova() && vis_display_get_CurrentUsecaseID() != 0)
+		vis_dsi_fps_switching_cmd(mode->timing.refresh_rate, 0);
+#endif
+
 	mutex_lock(&display->display_lock);
 
 	adj_mode = *mode;
@@ -8803,6 +8823,14 @@ int dsi_display_set_mode(struct dsi_display *display,
 			adj_mode.priv_info->clk_rate_hz);
 
 	memcpy(display->panel->cur_mode, &adj_mode, sizeof(adj_mode));
+
+#ifdef CONFIG_VIS_DISPLAY_V1
+	if (is_mi_dev_support_nova()) {
+		if (vis_display_get_CurrentUsecaseID() != 0)
+			vis_dsi_fps_switching_cmd(mode->timing.refresh_rate, 1);
+		vis_fps_notify(mode->timing.refresh_rate);
+	}
+#endif
 error:
 	mutex_unlock(&display->display_lock);
 	return rc;

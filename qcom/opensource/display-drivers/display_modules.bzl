@@ -229,6 +229,18 @@ module_entry(
             "msm/mi_disp/mi_sde_connector.c",
             "msm/mi_disp/mi_disp_print.c",
         ],
+        "CONFIG_VIS_DISPLAY_V1": [
+            "msm/driver_novatek/vis_display/vis_display_boot.c",
+            "msm/driver_novatek/vis_display/vis_display_dsi.c",
+            "msm/driver_novatek/vis_display/vis_display_factory.c",
+            "msm/driver_novatek/vis_display/vis_display_gpio.c",
+            "msm/driver_novatek/vis_display/vis_display_notify.c",
+            "msm/driver_novatek/vis_display/vis_display_ops.c",
+            "msm/driver_novatek/vis_display/vis_display_power.c",
+            "msm/driver_novatek/vis_display/vis_display_pq.c",
+            "msm/driver_novatek/vis_display/vis_display_spi.c",
+            "msm/driver_novatek/vis_display/vis_display_test.c",
+        ],
         "CONFIG_MSM_SDE_ROTATOR": [
             "rotator/sde_rotator_dev.c",
             "rotator/sde_rotator_core.c",

@@ -61,6 +61,9 @@
 #include "sde_wb.h"
 #include "sde_dbg.h"
 #include "hfi_msm_drv.h"
+#ifdef CONFIG_VIS_DISPLAY_V1
+#include <vis_display/vis_display_ops.h>
+#endif
 
 /*
  * MSM driver version:
@@ -2625,6 +2628,9 @@ static int __init msm_drm_register(void)
 	msm_smmu_driver_init();
 	sde_wb_register();
 	platform_driver_register(&msm_platform_driver);
+#ifdef CONFIG_VIS_DISPLAY_V1
+	vis_display_host_init();
+#endif
 	dsi_display_register();
 	msm_hdcp_register();
 	dp_display_register();
@@ -2654,6 +2660,9 @@ static void __exit msm_drm_unregister(void)
 	sde_rsc_unregister();
 	sde_shd_unregister();
 	platform_driver_unregister(&msm_platform_driver);
+#ifdef CONFIG_VIS_DISPLAY_V1
+	vis_display_host_exit();
+#endif
 }
 
 module_init(msm_drm_register);
