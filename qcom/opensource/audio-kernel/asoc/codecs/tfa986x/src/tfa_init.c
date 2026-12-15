@@ -1271,7 +1271,7 @@ static enum Tfa98xx_Error tfa986x_specific(struct tfa_device *tfa)
 			rev -= 1; /* 65 > 64 */
 	}
 
-	if ((rev & 0xff) == 0x66) {
+	if ((tfa->rev & 0xff) == 0x66) {
 		type = tfa_get_bf(tfa, 0x0687) & 0x3;
 
 		switch (type)
@@ -1599,6 +1599,59 @@ static enum Tfa98xx_Error tfa986x_specific(struct tfa_device *tfa)
 		tfa_reg_write(tfa, 0x75, 0x1daa); //POR=0x49e0
 		tfa_reg_write(tfa, 0x78, 0x0001); //POR=0x000d
 		tfa_reg_write(tfa, 0x7c, 0x1072); //POR=0x1602
+		tfa_reg_write(tfa, 0xdd, 0x01b6); //POR=0x01de
+		/* ----- generated code end   ----- */
+		break;
+
+	case 0x100b64:/**TFA9864 N2B0**/
+	case 0x110b64:/**TFA9864 MN2B0**/
+		/* ----- generated code start(V6) ----- */
+		tfa_reg_write(tfa, 0x00, 0xf241); //POR=0xf261
+		tfa_reg_write(tfa, 0x02, 0x0c28); //POR=0x0008
+		tfa_reg_write(tfa, 0x08, 0x009a); //POR=0x00d2
+		tfa_reg_write(tfa, 0x50, 0xc000); //POR=0x8000
+		tfa_reg_write(tfa, 0x54, 0x10e0); //POR=0x00e0
+		tfa_reg_write(tfa, 0x5a, 0x5f5e); //POR=0x36be
+		tfa_reg_write(tfa, 0x5b, 0x74e2); //POR=0x7329
+		tfa_reg_write(tfa, 0x5c, 0xb02b); //POR=0xde96
+		tfa_reg_write(tfa, 0x5f, 0x00a0); //POR=0x00c0
+		tfa_reg_write(tfa, 0x62, 0x06c4); //POR=0x0682
+		tfa_reg_write(tfa, 0x63, 0x80d4); //POR=0x0602
+		tfa_reg_write(tfa, 0x65, 0x0c58); //POR=0x0458
+		tfa_reg_write(tfa, 0x67, 0x006e); //POR=0x0602
+		tfa_reg_write(tfa, 0x68, 0x0820); //POR=0x0c20
+		tfa_reg_write(tfa, 0x69, 0x0119); //POR=0x0319
+		tfa_reg_write(tfa, 0x74, 0x6028); //POR=0x4c14
+		tfa_reg_write(tfa, 0x75, 0x1daa); //POR=0x49e0
+		tfa_reg_write(tfa, 0x76, 0xbe00); //POR=0xf000
+		tfa_reg_write(tfa, 0x78, 0x0001); //POR=0x000d
+		tfa_reg_write(tfa, 0x7c, 0x10f2); //POR=0x1602
+		tfa_reg_write(tfa, 0xdd, 0x01b6); //POR=0x01de
+		/* ----- generated code end   ----- */
+		break;
+
+	case 0x200b65:/**TFA9865 N3B0**/
+	case 0x110b65:/**TFA9865 MN2B0**/
+		/* ----- generated code start(V6) ----- */
+		tfa_reg_write(tfa, 0x00, 0xf241); //POR=0xf261
+		tfa_reg_write(tfa, 0x02, 0x0c28); //POR=0x0008
+		tfa_reg_write(tfa, 0x08, 0x009a); //POR=0x00d2
+		tfa_reg_write(tfa, 0x50, 0xc000); //POR=0x8000
+		tfa_reg_write(tfa, 0x54, 0x10e0); //POR=0x00e0
+		tfa_reg_write(tfa, 0x5a, 0x5f5e); //POR=0x36be
+		tfa_reg_write(tfa, 0x5b, 0x74e2); //POR=0x7329
+		tfa_reg_write(tfa, 0x5c, 0xb02b); //POR=0xde96
+		tfa_reg_write(tfa, 0x5f, 0x00a0); //POR=0x00c0
+		tfa_reg_write(tfa, 0x62, 0x06c4); //POR=0x0682
+		tfa_reg_write(tfa, 0x63, 0x80d4); //POR=0x0602
+		tfa_reg_write(tfa, 0x65, 0x0c58); //POR=0x0458
+		tfa_reg_write(tfa, 0x67, 0x006e); //POR=0x0602
+		tfa_reg_write(tfa, 0x68, 0x0820); //POR=0x0c20
+		tfa_reg_write(tfa, 0x69, 0x0119); //POR=0x0319
+		tfa_reg_write(tfa, 0x74, 0x6028); //POR=0x4c14
+		tfa_reg_write(tfa, 0x75, 0x1daa); //POR=0x49e0
+		tfa_reg_write(tfa, 0x78, 0x0001); //POR=0x000d
+		tfa_reg_write(tfa, 0x7c, 0x10f2); //POR=0x1602
 		tfa_reg_write(tfa, 0xdd, 0x01b6); //POR=0x01de
 		/* ----- generated code end   ----- */
 		break;
