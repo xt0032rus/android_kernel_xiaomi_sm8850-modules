@@ -172,6 +172,13 @@ static ssize_t fod_longpress_gesture_enabled_store(struct device *dev,
 	ret = kstrtobool(buf, &enabled);
 	if (ret)
 		return ret;
+
+	if (enabled) {
+		mutex_lock(&fod_press_status_mutex);
+		fod_press_status_value = 0;
+		mutex_unlock(&fod_press_status_mutex);
+	}
+
 	ret = xiaomi_touch_set_gesture_mode(DATA_MODE_10, enabled);
 
 	return ret ? ret : count;
