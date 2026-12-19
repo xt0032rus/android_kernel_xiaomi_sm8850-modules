@@ -25,7 +25,10 @@
 #include <linux/module.h>
 #include <media/mmm_color_fmt.h>
 #include <linux/videodev2.h>
-#include <linux/ion.h>
+#include <linux/dma-buf.h>
+
+/* Legacy ION flag returned by dma_buf_get_flags(). */
+#define SDE_ION_FLAG_CACHED BIT(0)
 
 #include "sde_rotator_util.h"
 #include "sde_rotator_smmu.h"
@@ -949,7 +952,7 @@ static int sde_mdp_map_buffer(struct sde_mdp_img_data *data, bool rotator,
 			if (data->srcp_dma_buf->ops->get_flags(
 						data->srcp_dma_buf,
 						&flags) == 0) {
-				if ((flags & ION_FLAG_CACHED) == 0) {
+				if ((flags & SDE_ION_FLAG_CACHED) == 0) {
 					SDEROT_DBG("dmabuf is uncached type\n");
 					data->srcp_attachment->dma_map_attrs |=
 						DMA_ATTR_SKIP_CPU_SYNC;
