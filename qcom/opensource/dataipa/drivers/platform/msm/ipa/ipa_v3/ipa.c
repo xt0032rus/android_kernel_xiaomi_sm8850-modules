@@ -11641,6 +11641,17 @@ static int ipa_smmu_perph_cb_probe(struct device *dev,
 		IPAERR_BOOTUP("could not get iommu domain\n");
 		return -EINVAL;
 	}
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 13, 0))
+	{
+		int config = qcom_iommu_get_mappings_configuration(cb->iommu_domain);
+
+		if (config < 0) {
+			IPAERR_BOOTUP("Unsupported IOMMU mapping configuration: %d\n",
+				      config);
+			return config;
+		}
+	}
+#endif
 
 	IPADBG_BOOTUP("CB %d PROBE mapping retrieved\n", cb_type);
 	cb->is_cache_coherent = of_property_read_bool(dev->of_node,
@@ -11784,6 +11795,17 @@ static int ipa_smmu_uc_cb_probe(struct device *dev)
 		IPAERR_BOOTUP("could not get iommu domain\n");
 		return -EINVAL;
 	}
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 13, 0))
+	{
+		int config = qcom_iommu_get_mappings_configuration(cb->iommu_domain);
+
+		if (config < 0) {
+			IPAERR_BOOTUP("Unsupported IOMMU mapping configuration: %d\n",
+				      config);
+			return config;
+		}
+	}
+#endif
 
 	IPADBG_BOOTUP("UC CB PROBE mapping retrieved\n");
 
@@ -11953,6 +11975,17 @@ static int ipa_smmu_ap_cb_probe(struct device *dev)
 		IPAERR_BOOTUP("could not get iommu domain\n");
 		return -EINVAL;
 	}
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 13, 0))
+	{
+		int config = qcom_iommu_get_mappings_configuration(cb->iommu_domain);
+
+		if (config < 0) {
+			IPAERR_BOOTUP("Unsupported IOMMU mapping configuration: %d\n",
+				      config);
+			return config;
+		}
+	}
+#endif
 
 	IPADBG_BOOTUP("AP CB PROBE mapping retrieved\n");
 
@@ -12172,6 +12205,17 @@ static int ipa_smmu_rtp_cb_probe(struct device *dev)
 		IPAERR("could not get iommu domain\n");
 		return -EINVAL;
 	}
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 13, 0))
+	{
+		int config = qcom_iommu_get_mappings_configuration(cb->iommu_domain);
+
+		if (config < 0) {
+			IPAERR_BOOTUP("Unsupported IOMMU mapping configuration: %d\n",
+				      config);
+			return config;
+		}
+	}
+#endif
 
 	IPADBG("RTP CB PROBE mapping retrieved\n");
 
@@ -12292,6 +12336,17 @@ static int ipa_smmu_11ad_cb_probe(struct device *dev)
 		IPAERR_BOOTUP("could not get iommu domain\n");
 		return -EINVAL;
 	}
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 13, 0))
+	{
+		int config = qcom_iommu_get_mappings_configuration(cb->iommu_domain);
+
+		if (config < 0) {
+			IPAERR_BOOTUP("Unsupported IOMMU mapping configuration: %d\n",
+				      config);
+			return config;
+		}
+	}
+#endif
 	cb->is_cache_coherent = of_property_read_bool(dev->of_node,
 							"dma-coherent");
 	cb->dev   = dev;
