@@ -4,6 +4,7 @@
  * Copyright (c) 2021-2025 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
+#include <linux/qcom-iommu-util.h>
 #include <linux/completion.h>
 #include <linux/io.h>
 #include <linux/irq.h>
