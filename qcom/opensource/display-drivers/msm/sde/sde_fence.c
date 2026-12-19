@@ -880,14 +880,18 @@ void sde_sync_put(void *fence)
 		dma_fence_put(fence);
 }
 
+static struct dma_fence_ops sde_fence_ops;
+static void sde_fence_timeline_value_str(struct dma_fence *fence, char *str,
+					int size);
+
 void sde_fence_dump(struct dma_fence *fence)
 {
 	struct dma_fence_array *array = NULL;
-	char timeline_str[TIMELINE_VAL_LENGTH];
+	char timeline_str[TIMELINE_VAL_LENGTH] = "unavailable";
 	uint32_t i;
 
-	if (fence->ops->timeline_value_str)
-		fence->ops->timeline_value_str(fence, timeline_str, TIMELINE_VAL_LENGTH);
+	if (fence->ops == &sde_fence_ops)
+		sde_fence_timeline_value_str(fence, timeline_str, TIMELINE_VAL_LENGTH);
 
 	SDE_ERROR(
 		"fence drv name:%s timeline name:%s seqno:0x%llx timeline:%s signaled:0x%x status:%d flags:0x%lx\n",
@@ -1045,14 +1049,6 @@ static void sde_fence_release(struct dma_fence *fence)
 	}
 }
 
-static void sde_fence_value_str(struct dma_fence *fence, char *str, int size)
-{
-	if (!fence || !str)
-		return;
-
-	snprintf(str, size, "%llu", fence->seqno);
-}
-
 static void sde_fence_timeline_value_str(struct dma_fence *fence, char *str,
 		int size)
 {
@@ -1071,8 +1067,6 @@ static struct dma_fence_ops sde_fence_ops = {
 	.signaled = sde_fence_signaled,
 	.wait = dma_fence_default_wait,
 	.release = sde_fence_release,
-	.fence_value_str = sde_fence_value_str,
-	.timeline_value_str = sde_fence_timeline_value_str,
 };
 
 /**
@@ -1367,10 +1361,10 @@ void sde_fence_timeline_status(struct sde_fence_context *ctx,
 
 void sde_fence_list_dump(struct dma_fence *fence, struct seq_file **s)
 {
-	char timeline_str[TIMELINE_VAL_LENGTH];
+	char timeline_str[TIMELINE_VAL_LENGTH] = "unavailable";
 
-	if (fence->ops->timeline_value_str)
-		fence->ops->timeline_value_str(fence,
+	if (fence->ops == &sde_fence_ops)
+		sde_fence_timeline_value_str(fence,
 		timeline_str, TIMELINE_VAL_LENGTH);
 
 	seq_printf(*s, "fence name:%s timeline name:%s seqno:0x%llx timeline:%s signaled:0x%x\n",
