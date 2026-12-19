@@ -666,7 +666,7 @@ static void qcrypto_ce_set_bus(struct crypto_engine *pengine,
 
 static void qcrypto_bw_reaper_timer_callback(struct timer_list *data)
 {
-	struct crypto_engine *pengine = from_timer(pengine, data,
+	struct crypto_engine *pengine = timer_container_of(pengine, data,
 		bw_reaper_timer);
 
 	schedule_work(&pengine->bw_reaper_ws);
