@@ -1250,6 +1250,7 @@ enum msm_disp_op {
 };
 
 struct msm_drm_private {
+	struct mutex legacy_lock;
 
 	struct drm_device *dev;
 
