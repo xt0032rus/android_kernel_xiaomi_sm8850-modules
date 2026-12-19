@@ -3248,13 +3248,9 @@ int cam_soc_util_dump_clk(struct cam_hw_soc_info *soc_info)
 		if (!soc_info->clk[i])
 			continue;
 
-#if IS_ENABLED(CONFIG_COMMON_CLK_QCOM)
-		qcom_clk_dump(soc_info->clk[i], NULL, false);
-#else
 		CAM_INFO(CAM_UTIL, "[%s] idx = %d clk name = %s clk_rate=%lld",
 			soc_info->dev_name, i, soc_info->clk_name[i],
 			cam_wrapper_clk_get_rate(soc_info->clk[i], soc_info->clk_name[i]));
-#endif
 	}
 
 	return 0;
