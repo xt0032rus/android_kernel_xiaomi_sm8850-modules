@@ -15,6 +15,12 @@ ccflags-y += -I$(src)/cnss
 KBUILD_EXTRA_SYMBOLS += $(abspath $(obj)/../../securemsm-kernel/Module.symvers)
 KBUILD_EXTRA_SYMBOLS += $(abspath $(obj)/../../data-kernel/drivers/smem-mailbox/Module.symvers)
 
+ifeq ($(MYRON_CNSS_UTILS_ONLY),y)
+obj-m += cnss_utils.o
+cnss_utils-y := cnss_utils/cnss_utils.o
+CFLAGS_cnss_utils/cnss_utils.o += -include $(src)/config/canoe/cnss_utils.h
+
+else
 obj-m += cnss2.o
 cnss2-y := cnss2/bus.o \
 	cnss2/debug.o \
@@ -43,10 +49,6 @@ obj-m += cnss_prealloc.o
 cnss_prealloc-y := cnss_prealloc/cnss_prealloc.o
 CFLAGS_cnss_prealloc/cnss_prealloc.o += -include $(src)/config/canoe/cnss_prealloc.h
 
-obj-m += cnss_utils.o
-cnss_utils-y := cnss_utils/cnss_utils.o
-CFLAGS_cnss_utils/cnss_utils.o += -include $(src)/config/canoe/cnss_utils.h
-
 obj-m += wlan_firmware_service.o
 wlan_firmware_service-y := cnss_utils/device_management_service_v01.o \
 	cnss_utils/ip_multimedia_subsystem_private_service_v01.o \
@@ -60,3 +62,5 @@ cnss_plat_ipc_qmi_svc-y := cnss_utils/cnss_plat_ipc_qmi.o \
 	cnss_utils/cnss_plat_ipc_service_v01.o
 CFLAGS_cnss_utils/cnss_plat_ipc_qmi.o += -include $(src)/config/canoe/cnss_plat_ipc_qmi_svc.h
 CFLAGS_cnss_utils/cnss_plat_ipc_service_v01.o += -include $(src)/config/canoe/cnss_plat_ipc_qmi_svc.h
+
+endif
