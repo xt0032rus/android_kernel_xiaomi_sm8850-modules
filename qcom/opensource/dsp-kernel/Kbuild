@@ -37,3 +37,6 @@ frpc-trusted-adsprpc-y := dsp/fastrpc.o	\
 obj-m := frpc-trusted-adsprpc.o
 
 endif
+
+# Allow trace/define_trace.h to find dsp/fastrpc_trace.h in external builds.
+ccflags-y += -I$(src)
