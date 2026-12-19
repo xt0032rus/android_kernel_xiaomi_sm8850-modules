@@ -28605,7 +28605,7 @@ static int wlan_hdd_change_station(struct wiphy *wiphy,
 	struct osif_vdev_sync *vdev_sync;
 	struct net_device *dev;
 
-	dev = hdd_wdev_get_netdev(wdev);
+	dev = wdev->netdev;
 	if (!dev) {
 		hdd_err("Failed to get ndetdev from wdev");
 		return -EINVAL;
@@ -31373,7 +31373,7 @@ int wlan_hdd_cfg80211_del_station(struct wiphy *wiphy,
 	if (!param)
 		return -EINVAL;
 
-	dev = hdd_wdev_get_netdev(wdev);
+	dev = wdev->netdev;
 	if (!dev) {
 		hdd_err("Failed to get ndetdev from wdev");
 		return -EINVAL;
@@ -31541,7 +31541,7 @@ static int wlan_hdd_cfg80211_add_station(struct wiphy *wiphy,
 	struct osif_vdev_sync *vdev_sync;
 	struct net_device *dev;
 
-	dev = hdd_wdev_get_netdev(wdev);
+	dev = wdev->netdev;
 	if (!dev) {
 		hdd_err("Failed to get ndetdev from wdev");
 		return -EINVAL;
@@ -36948,6 +36948,59 @@ int wlan_hdd_cfg80211_set_action_oui(struct wiphy *wiphy,
 }
 #endif
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
+static int myron_add_key(struct wiphy *w, struct wireless_dev *d, int link,
+			 u8 idx, bool pairwise, const u8 *mac, struct key_params *p)
+{
+	return d && d->netdev ? wlan_hdd_cfg80211_add_key(w, d->netdev, link, idx, pairwise, mac, p) : -EINVAL;
+}
+
+static int myron_get_key(struct wiphy *w, struct wireless_dev *d, int link,
+			 u8 idx, bool pairwise, const u8 *mac, void *cookie,
+			 void (*cb)(void *, struct key_params *))
+{
+	return d && d->netdev ? wlan_hdd_cfg80211_get_key(w, d->netdev, link, idx, pairwise, mac, cookie, cb) : -EINVAL;
+}
+
+static int myron_del_key(struct wiphy *w, struct wireless_dev *d, int link,
+			 u8 idx, bool pairwise, const u8 *mac)
+{
+	return d && d->netdev ? wlan_hdd_cfg80211_del_key(w, d->netdev, link, idx, pairwise, mac) : -EINVAL;
+}
+
+static int myron_mgmt_key(struct wiphy *w, struct wireless_dev *d, int link, u8 idx)
+{
+	return d && d->netdev ? wlan_hdd_set_default_mgmt_key(w, d->netdev, link, idx) : -EINVAL;
+}
+
+static int myron_beacon_key(struct wiphy *w, struct wireless_dev *d, int link, u8 idx)
+{
+	return d && d->netdev ? wlan_hdd_cfg80211_set_default_beacon_key(w, d->netdev, link, idx) : -EINVAL;
+}
+
+static int myron_remain_on_channel(struct wiphy *w, struct wireless_dev *d,
+				   struct ieee80211_channel *chan, unsigned int duration,
+				   u64 *cookie, const u8 *rx_addr)
+{
+	if (rx_addr)
+		return -EOPNOTSUPP;
+	return wlan_hdd_cfg80211_remain_on_channel(w, d, chan, duration, cookie);
+}
+#define MYRON_ADD_KEY myron_add_key
+#define MYRON_GET_KEY myron_get_key
+#define MYRON_DEL_KEY myron_del_key
+#define MYRON_MGMT_KEY myron_mgmt_key
+#define MYRON_BEACON_KEY myron_beacon_key
+#define MYRON_REMAIN myron_remain_on_channel
+#else
+#define MYRON_ADD_KEY wlan_hdd_cfg80211_add_key
+#define MYRON_GET_KEY wlan_hdd_cfg80211_get_key
+#define MYRON_DEL_KEY wlan_hdd_cfg80211_del_key
+#define MYRON_MGMT_KEY wlan_hdd_set_default_mgmt_key
+#define MYRON_BEACON_KEY wlan_hdd_cfg80211_set_default_beacon_key
+#define MYRON_REMAIN wlan_hdd_cfg80211_remain_on_channel
+#endif
+
 static struct cfg80211_ops wlan_hdd_cfg80211_ops = {
 	.add_virtual_intf = wlan_hdd_add_virtual_intf,
 	.del_virtual_intf = wlan_hdd_del_virtual_intf,
@@ -36957,9 +37010,9 @@ static struct cfg80211_ops wlan_hdd_cfg80211_ops = {
 	.change_beacon = wlan_hdd_cfg80211_change_beacon,
 	.stop_ap = wlan_hdd_cfg80211_stop_ap,
 	.change_bss = wlan_hdd_cfg80211_change_bss,
-	.add_key = wlan_hdd_cfg80211_add_key,
-	.get_key = wlan_hdd_cfg80211_get_key,
-	.del_key = wlan_hdd_cfg80211_del_key,
+	.add_key = MYRON_ADD_KEY,
+	.get_key = MYRON_GET_KEY,
+	.del_key = MYRON_DEL_KEY,
 	.set_default_key = wlan_hdd_cfg80211_set_default_key,
 	.scan = wlan_hdd_cfg80211_scan,
 	.connect = wlan_hdd_cfg80211_connect,
@@ -36967,14 +37020,14 @@ static struct cfg80211_ops wlan_hdd_cfg80211_ops = {
 	.set_wiphy_params = wlan_hdd_cfg80211_set_wiphy_params,
 	.set_tx_power = wlan_hdd_cfg80211_set_txpower,
 	.get_tx_power = wlan_hdd_cfg80211_get_txpower,
-	.remain_on_channel = wlan_hdd_cfg80211_remain_on_channel,
+	.remain_on_channel = MYRON_REMAIN,
 	.cancel_remain_on_channel = wlan_hdd_cfg80211_cancel_remain_on_channel,
 	.mgmt_tx = wlan_hdd_mgmt_tx,
 	.mgmt_tx_cancel_wait = wlan_hdd_cfg80211_mgmt_tx_cancel_wait,
-	.set_default_mgmt_key = wlan_hdd_set_default_mgmt_key,
+	.set_default_mgmt_key = MYRON_MGMT_KEY,
 #if defined (CFG80211_BIGTK_CONFIGURATION_SUPPORT) || \
 	    (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 7, 0))
-	.set_default_beacon_key = wlan_hdd_cfg80211_set_default_beacon_key,
+	.set_default_beacon_key = MYRON_BEACON_KEY,
 #endif
 	.set_txq_params = wlan_hdd_set_txq_params,
 	.dump_station = wlan_hdd_cfg80211_dump_station,

@@ -9446,7 +9446,7 @@ int wlan_hdd_cfg80211_get_station(struct wiphy *wiphy,
 	struct osif_vdev_sync *vdev_sync;
 	struct net_device *dev;
 
-	dev = hdd_wdev_get_netdev(wdev);
+	dev = wdev->netdev;
 	if (!dev) {
 		hdd_err("Failed to get netdev from wdev");
 		return -EINVAL;
@@ -9597,7 +9597,7 @@ int wlan_hdd_cfg80211_dump_station(struct wiphy *wiphy,
 	struct osif_vdev_sync *vdev_sync;
 	struct net_device *dev;
 
-	dev = hdd_wdev_get_netdev(wdev);
+	dev = wdev->netdev;
 	if (!dev) {
 		hdd_err("Failed to get netdev from wdev");
 		return -EINVAL;
