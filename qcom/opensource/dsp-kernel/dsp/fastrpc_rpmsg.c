@@ -571,9 +571,7 @@ static int fastrpc_rpmsg_callback(struct rpmsg_device *rpdev, void *data,
 	struct fastrpc_channel_ctx *cctx = dev_get_drvdata(&rpdev->dev);
 	bool is_glink_wakeup = false;
 
-#if IS_ENABLED(CONFIG_RPMSG_QCOM_GLINK_SMEM)
-	is_glink_wakeup = qcom_glink_is_wakeup(true);
-#endif
+	/* Upstream GLINK does not expose the vendor wakeup-packet marker. */
 
 	return fastrpc_handle_rpc_response(cctx, data, len, is_glink_wakeup);
 }
