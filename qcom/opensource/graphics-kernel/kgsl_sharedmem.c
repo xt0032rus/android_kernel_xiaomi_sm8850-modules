@@ -1120,8 +1120,6 @@ static int kgsl_shmem_alloc_pages(struct kgsl_memdesc *memdesc)
 	return count;
 }
 
-#if ((KERNEL_VERSION(6, 12, 18) <= LINUX_VERSION_CODE) && \
-	(KERNEL_VERSION(6, 13, 0) > LINUX_VERSION_CODE))
 static void kgsl_shmem_fill_page(void *ptr,
 	struct shmem_inode_info *inode, struct folio **folio, int order)
 {
@@ -1146,32 +1144,7 @@ static void kgsl_shmem_fill_page(void *ptr,
 	}
 	mutex_unlock(&memdesc->lock);
 }
-#else
-static void kgsl_shmem_fill_page(void *ptr,
-	struct shmem_inode_info *inode, struct folio **folio)
-{
-	struct kgsl_memdesc *memdesc = (struct kgsl_memdesc *)inode->android_vendor_data1;
 
-	if (IS_ERR_OR_NULL(memdesc))
-		return;
-
-	mutex_lock(&memdesc->lock);
-	if (list_empty(&memdesc->shmem_page_list)) {
-		int ret = kgsl_shmem_alloc_pages(memdesc);
-
-		if (ret <= 0) {
-			mutex_unlock(&memdesc->lock);
-			return;
-		}
-	}
-
-	if (!list_empty(&memdesc->shmem_page_list)) {
-		*folio = list_first_entry(&memdesc->shmem_page_list, struct folio, lru);
-		list_del(&(*folio)->lru);
-	}
-	mutex_unlock(&memdesc->lock);
-}
-#endif
 
 void kgsl_register_shmem_callback(void)
 {
@@ -1207,7 +1180,7 @@ static int kgsl_alloc_secure(int *page_size, struct page **pages,
 	kgsl_zero_page(page, order, dev);
 
 	for (j = 0; j < (*page_size >> PAGE_SHIFT); j++) {
-		pages[pcount] = nth_page(page, j);
+		pages[pcount] = pfn_to_page(page_to_pfn(page) + (j));
 		pcount++;
 	}
 
@@ -1480,7 +1453,7 @@ void kgsl_zero_page(struct page *p, unsigned int order,
 	int i;
 
 	for (i = 0; i < (1 << order); i++) {
-		struct page *page = nth_page(p, i);
+		struct page *page = pfn_to_page(page_to_pfn(p) + (i));
 
 		clear_highpage(page);
 	}
@@ -1679,7 +1652,7 @@ static void kgsl_free_pages_from_sgt(struct kgsl_memdesc *memdesc)
 
 		while (j < (sg->length/PAGE_SIZE)) {
 			count = 1 << compound_order(p);
-			next = nth_page(p, count);
+			next = pfn_to_page(page_to_pfn(p) + (count));
 			kgsl_free_page(memdesc, p);
 
 			p = next;

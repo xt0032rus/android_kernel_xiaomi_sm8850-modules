@@ -175,3 +175,10 @@ CFLAGS_adreno_gen8_coresight.o += -include $(src)/config/canoe/msm_kgsl.h
 CFLAGS_kgsl_pool.o += -include $(src)/config/canoe/msm_kgsl.h
 CFLAGS_kgsl_reclaim.o += -include $(src)/config/canoe/msm_kgsl.h
 CFLAGS_kgsl_sync.o += -include $(src)/config/canoe/msm_kgsl.h
+
+msm_kgsl-y += governor_msm_adreno_tz.o governor_gpubw_mon.o
+CFLAGS_governor_msm_adreno_tz.o += -include $(src)/config/canoe/msm_kgsl.h
+CFLAGS_governor_gpubw_mon.o += -include $(src)/config/canoe/msm_kgsl.h
+
+CFLAGS_governor_msm_adreno_tz.o += -I$(srctree)/drivers/devfreq
+CFLAGS_governor_gpubw_mon.o += -I$(srctree)/drivers/devfreq

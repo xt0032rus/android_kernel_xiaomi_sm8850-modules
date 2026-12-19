@@ -1676,8 +1676,9 @@ int kgsl_pwrctrl_enable_cx_gdsc(struct kgsl_device *device)
 	if (!ret) {
 		/* Dump the cx regulator consumer list */
 		if (pwr->cx_regulator) {
-			dev_err(device->dev, "GPU CX wait timeout. Dumping CX votes:\n");
-			qcom_clk_dump(NULL, pwr->cx_regulator, false);
+			dev_err(device->dev, "GPU CX wait timeout.\n");
+			dev_err(device->dev, "CX regulator voltage: %d uV\n",
+				regulator_get_voltage(pwr->cx_regulator));
 		} else {
 			dev_err(device->dev, "GPU CX wait timeout\n");
 		}
