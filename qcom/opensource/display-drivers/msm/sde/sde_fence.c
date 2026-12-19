@@ -271,9 +271,9 @@ int sde_hw_fence_init(struct sde_hw_ctl *hw_ctl, struct sde_kms *sde_kms, bool u
 	hfi_queue_header_pa = (struct synx_hw_fence_hfi_queue_header *)(queue_pa + qhdr0_offset);
 	hwfence_data->txq_wr_ptr_pa = &hfi_queue_header_pa->write_index;
 
-	SDE_DEBUG("hwfence registered ctl:%d client:%d handle:0x%pK tx_wm:0x%x wr_idx:0x%x\n",
+	SDE_DEBUG("hwfence registered ctl:%d client:%d handle:0x%pK tx_wm:0x%x\n",
 		ctl_id, hwfence_data->hw_fence_client_id, hwfence_data->hw_fence_handle,
-		*hwfence_data->txq_tx_wm_va, *hwfence_data->txq_wr_ptr_pa);
+		*hwfence_data->txq_tx_wm_va);
 
 	return 0;
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2025 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/module.h>
@@ -32,11 +32,8 @@
 #include "cam_vmrm_interface.h"
 #include "cam_mem_mgr_api.h"
 #include "cam_req_mgr_debug.h"
-#include "cam_dump_util.h" //xiaomi add
 
-// xiaomi enlarge 30->300 - start
-#define CAM_REQ_MGR_EVENT_MAX 300
-// xiaomi enlarge 30->300 - end
+#define CAM_REQ_MGR_EVENT_MAX 30
 #define CAM_I3C_MASTER_COMPAT "qcom,geni-i3c"
 
 static struct cam_req_mgr_device g_dev;
@@ -53,7 +50,6 @@ static const struct of_device_id cam_sensor_module_dt_match[] = {
 	{ .compatible = "qcom,eeprom" },
 	{.compatible = "qcom,actuator"},
 	{ .compatible = "qcom,ois" },
-	{.compatible = "qcom,zoom"},    //xiaomi add
 	{.compatible = "qcom,camera-flash", .data = NULL},
 	{}
 };
@@ -354,6 +350,63 @@ static int cam_unsubscribe_event(struct v4l2_fh *fh,
 	return v4l2_event_unsubscribe(fh, sub);
 }
 
+/*
+ * Xiaomi extends the legacy 8-byte session request with a concurrency flag.
+ * Keep the upstream wire layout intact for existing clients.  A nonzero
+ * concurrency flag requires Xiaomi's request-queue backend, which is not
+ * present here: reject it explicitly rather than silently claiming support.
+ */
+struct cam_req_mgr_xiaomi_session_info {
+	__s32 session_hdl;
+	__u32 is_check_concurrency;
+	__s32 reserved;
+};
+
+static long cam_req_mgr_xiaomi_session_ioctl(struct cam_control *k_ioctl)
+{
+	struct cam_req_mgr_xiaomi_session_info wire = { 0 };
+	struct cam_req_mgr_session_info ses_info = { 0 };
+	int rc;
+
+	if (k_ioctl->size != sizeof(wire) ||
+		(k_ioctl->op_code != CAM_REQ_MGR_CREATE_SESSION &&
+		 k_ioctl->op_code != CAM_REQ_MGR_DESTROY_SESSION))
+		return -EINVAL;
+
+	if (copy_from_user(&wire, u64_to_user_ptr(k_ioctl->handle), sizeof(wire)))
+		return -EFAULT;
+
+	ses_info.session_hdl = wire.session_hdl;
+	ses_info.reserved = wire.reserved;
+
+	/* The concurrency setting has no effect on destruction of an existing session. */
+	if (k_ioctl->op_code == CAM_REQ_MGR_DESTROY_SESSION)
+		return cam_req_mgr_destroy_session(&ses_info, false);
+
+	if (wire.is_check_concurrency) {
+		CAM_ERR(CAM_CRM,
+			"Xiaomi 12-byte session requests unsupported concurrency=%u",
+			wire.is_check_concurrency);
+		return -EOPNOTSUPP;
+	}
+
+	rc = cam_req_mgr_create_session(&ses_info);
+	if (rc)
+		return rc;
+
+	wire.session_hdl = ses_info.session_hdl;
+	if (copy_to_user(u64_to_user_ptr(k_ioctl->handle), &wire, sizeof(wire))) {
+		/* A handle that could not be returned must not leave a live session. */
+		rc = cam_req_mgr_destroy_session(&ses_info, false);
+		if (rc)
+			CAM_ERR(CAM_CRM, "Xiaomi session copyout rollback failed rc=%d", rc);
+		return -EFAULT;
+	}
+
+	CAM_INFO(CAM_CRM, "Xiaomi 12-byte session accepted, concurrency=0");
+	return 0;
+}
+
 static long cam_private_ioctl(struct file *file, void *fh,
 	bool valid_prio, unsigned int cmd, void *arg)
 {
@@ -371,6 +424,9 @@ static long cam_private_ioctl(struct file *file, void *fh,
 	switch (k_ioctl->op_code) {
 	case CAM_REQ_MGR_CREATE_SESSION: {
 		struct cam_req_mgr_session_info ses_info;
+
+		if (k_ioctl->size == sizeof(struct cam_req_mgr_xiaomi_session_info))
+			return cam_req_mgr_xiaomi_session_ioctl(k_ioctl);
 
 		if (k_ioctl->size != sizeof(ses_info))
 			return -EINVAL;
@@ -393,6 +449,9 @@ static long cam_private_ioctl(struct file *file, void *fh,
 
 	case CAM_REQ_MGR_DESTROY_SESSION: {
 		struct cam_req_mgr_session_info ses_info;
+
+		if (k_ioctl->size == sizeof(struct cam_req_mgr_xiaomi_session_info))
+			return cam_req_mgr_xiaomi_session_ioctl(k_ioctl);
 
 		if (k_ioctl->size != sizeof(ses_info))
 			return -EINVAL;
@@ -529,13 +588,21 @@ static long cam_private_ioctl(struct file *file, void *fh,
 			return -ENOMEM;
 		}
 
+		/* Copy full struct (header + link_hdls[]) from userspace */
 		if (copy_from_user(sched_req, u64_to_user_ptr(k_ioctl->handle), sched_req_size)) {
 			CAM_MEM_FREE(sched_req);
 			sched_req = NULL;
 			return -EFAULT;
 		}
 
-		crm_sched_req.num_links = num_links;
+		/* Reject if header num_links mismatches validated value */
+		if (sched_req->num_links != num_links) {
+			CAM_ERR(CAM_CRM, "num_links mismatch: hdr:%d body:%d",
+				num_links, sched_req->num_links);
+			CAM_MEM_FREE(sched_req);
+			sched_req = NULL;
+			return -EINVAL;
+		}
 
 		rc = cam_req_mgr_schedule_request_v3(sched_req);
 		CAM_MEM_FREE(sched_req);
@@ -825,60 +892,6 @@ static long cam_private_ioctl(struct file *file, void *fh,
 			rc = -EFAULT;
 		}
 		break;
-//xiaomi add
-	case CAM_REQ_MGR_QUERY_DUMP_MSG:{
-		struct cam_debug_record_key_message_buffer *cam_key_buffer;
-		struct cam_io_data_record *cam_io_record_buffer;
-		struct cam_power_info_record *cam_power_record_buffer;
-		if(k_ioctl->size == sizeof(struct cam_debug_record_key_message_buffer))
-		{
-			cam_key_buffer = cam_get_key_msg_buffer();
-			if(cam_key_buffer == NULL)
-			{
-				rc = -EFAULT;
-			}
-			else if(copy_to_user(
-				u64_to_user_ptr(k_ioctl->handle),
-				cam_key_buffer,
-				sizeof(struct cam_debug_record_key_message_buffer))){
-				rc = -EFAULT;
-				}
-		}
-		else if(k_ioctl->size == sizeof(struct cam_power_info_record))
-		{
-			cam_power_record_buffer = cam_get_power_msg_buffer();
-			if(cam_power_record_buffer == NULL)
-			{
-				rc = -EFAULT;
-			}
-			else if(copy_to_user(
-				u64_to_user_ptr(k_ioctl->handle),
-				cam_power_record_buffer,
-				sizeof(struct cam_power_info_record))){
-				rc = -EFAULT;
-			}
-		}
-		else if(k_ioctl->size == sizeof(struct cam_io_data_record))
-		{
-			cam_io_record_buffer = cam_get_io_msg_buffer();
-			if(cam_io_record_buffer == NULL)
-			{
-				rc = -EFAULT;
-			}
-			else if(copy_to_user(
-				u64_to_user_ptr(k_ioctl->handle),
-				cam_io_record_buffer,
-				sizeof(struct cam_io_data_record))){
-					rc = -EFAULT;
-				}
-		}
-		else
-		{
-			return -EINVAL;
-		}
-	}
-		break;
-//end
 	default:
 		CAM_ERR(CAM_CRM, "Invalid Opcode %d", k_ioctl->op_code);
 		rc = -ENOIOCTLCMD;
@@ -1179,12 +1192,19 @@ static int cam_req_mgr_component_master_bind(struct device *dev)
 	if (rc < 0) {
 		CAM_ERR(CAM_CPAS,
 			"Failed to create debug attribute, rc=%d\n", rc);
-		goto sysfs_fail;
+		goto req_mgr_device_deinit;
+	}
+
+	/* Set up debugfs and worker for thread property update */
+	rc = cam_worker_wrapper_prop_update_init();
+	if (rc) {
+		CAM_ERR(CAM_CRM, "Failed at setting up prop update debugfs, rc: %d", rc);
+		goto sysfs_remove;
 	}
 
 	return rc;
 
-sysfs_fail:
+sysfs_remove:
 	sysfs_remove_file(&dev->kobj, &camera_debug_sysfs_attr.attr);
 req_mgr_device_deinit:
 	cam_req_mgr_destroy_timer_slab();
@@ -1218,6 +1238,7 @@ static void cam_req_mgr_component_master_unbind(struct device *dev)
 	component_unbind_all(dev, NULL);
 
 	/* Now proceed with unbinding master */
+	cam_worker_wrapper_prop_update_deinit();
 	sysfs_remove_file(&dev->kobj, &camera_debug_sysfs_attr.attr);
 	cam_req_mgr_core_device_deinit();
 	cam_req_mgr_util_deinit();

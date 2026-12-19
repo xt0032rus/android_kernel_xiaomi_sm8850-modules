@@ -169,6 +169,10 @@ def _define_modules_for_target_variant(target, variant):
             deps += [
                     soc_label("{}/drivers/soc/qcom/minidump".format(tv)),
                 ]
+        # Myron firmware selection reads the existing Xiaomi HWID provider.
+        if target == "canoe":
+            deps += [soc_label("{}/drivers/misc/hwid/hwid".format(tv))]
+
         ddk_module(
             name = "{}_cnss2".format(tv),
             srcs = native.glob([
@@ -183,6 +187,8 @@ def _define_modules_for_target_variant(target, variant):
                 "cnss_utils/*.h",
             ]),
             includes = ["cnss", "cnss_utils"],
+            local_defines = (["MYRON_CNSS_FILE_SELECTION"]
+                             if target == "canoe" else []),
             kconfig = "cnss2/Kconfig",
             defconfig = defconfig,
             conditional_srcs = {

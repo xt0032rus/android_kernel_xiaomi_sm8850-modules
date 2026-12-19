@@ -8,6 +8,7 @@
 #include <linux/of.h>
 #include <linux/of_gpio.h>
 #include <linux/err.h>
+#include <linux/io.h>
 #include <linux/version.h>
 #include <linux/ktime.h>
 #include <linux/pinctrl/qcom-pinctrl.h>
@@ -15,6 +16,8 @@
 #include "msm_drv.h"
 #include "hfi_msm_drv.h"
 #include "sde_connector.h"
+#include "sde_kms.h"
+#include "sde_vm.h"
 #include "msm_mmu.h"
 #include "dsi_display.h"
 #include "dsi_panel.h"
@@ -26,19 +29,13 @@
 #include "sde_dbg.h"
 #include "dsi_parser.h"
 #include "dsi_display_manager.h"
-#ifdef MI_DISPLAY_MODIFY
-#include <video/mipi_display.h>
-#include "sde_trace.h"
-#include "mi_disp_feature.h"
-#include "mi_dsi_display.h"
-#include "mi_disp_print.h"
-#include "mi_panel_id.h"
-#include "mi_dsi_panel.h"
-#include "mi_disp_lhbm.h"
-#endif
 #include "dsi_hfi.h"
-#include "dsi_display_hfi.h"
-#include "hfi_defs_display.h"
+
+/* R27: private helper linked inside msm_drm only. */
+void myron_r27_log_window(const char *site);
+
+/* R78: logical MI clone interface; existing DCS output remains unchanged. */
+#include "myron_mi_clone_state.h"
 
 #define to_dsi_display(x) container_of(x, struct dsi_display, host)
 #define INT_BASE_10 10
@@ -76,52 +73,6 @@ static const struct of_device_id dsi_display_dt_match[] = {
 	{.compatible = "qcom,dsi-display"},
 	{}
 };
-
-#ifdef MI_DISPLAY_MODIFY
-const char *mi_dsi_display_get_cmdline_panel_info(struct dsi_display *display)
-{
-	char *buffer = NULL, *buffer_dup = NULL;
-	char *pname = NULL;
-	char *panel_info = NULL;
-	int index = DSI_PRIMARY;
-
-	if (!display) {
-		DISP_ERROR("Invalid params\n");
-		return NULL;
-	}
-
-	if (!strcmp(display->display_type, "primary")) {
-		index = DSI_PRIMARY;
-	} else if (!strcmp(display->display_type, "secondary")) {
-		index = DSI_SECONDARY;
-	} else {
-		DISP_ERROR("Invalid display_type params\n");
-		return NULL;
-	}
-
-	buffer = kstrdup(boot_displays[index].boot_param, GFP_KERNEL);
-	if (!buffer)
-		return NULL;
-	buffer_dup = buffer;
-
-	buffer = strrchr(buffer, ',');
-	if (buffer && *buffer) {
-		pname = ++buffer;
-	} else {
-		goto exit;
-	}
-
-	buffer = strrchr(pname, ':');
-	if (buffer)
-		*buffer = '\0';
-
-	panel_info = kstrdup(pname, GFP_KERNEL);
-
-exit:
-	kfree(buffer_dup);
-	return panel_info;
-}
-#endif
 
 bool is_skip_op_required(struct dsi_display *display)
 {
@@ -309,28 +260,6 @@ int dsi_display_set_backlight(struct drm_connector *connector,
 		return -EINVAL;
 
 	panel = dsi_display->panel;
-#ifdef MI_DISPLAY_MODIFY
-	mutex_lock(&panel->mi_cfg.doze_lock);
-	if (panel->mi_cfg.sf_set_doze_brightness &&
-		!panel->mi_cfg.fullscreen_aod_status &&
-		(dsi_display->panel->power_mode == SDE_MODE_DPMS_LP1 ||
-		dsi_display->panel->power_mode == SDE_MODE_DPMS_LP2)) {
-		panel->mi_cfg.last_bl_level = bl_lvl;
-		if (panel->mi_cfg.fp_unlock_success == true || bl_lvl == 0) {
-			DSI_INFO("fp_unlock_success or set bl 0 in doze,skip set backlight");
-			mutex_unlock(&panel->mi_cfg.doze_lock);
-			return 0;
-		}
-		rc = mi_dsi_panel_set_doze_brightness(panel,
-					bl_lvl > 150 ? DOZE_BRIGHTNESS_HBM : DOZE_BRIGHTNESS_LBM);
-		if (rc) {
-			DSI_ERR("failed to set doze brightness\n");
-		}
-		mutex_unlock(&panel->mi_cfg.doze_lock);
-		return rc;
-	}
-	mutex_unlock(&panel->mi_cfg.doze_lock);
-#endif
 	sde_conn = to_sde_connector(connector);
 
 	mutex_lock(&panel->panel_lock);
@@ -548,29 +477,23 @@ static void dsi_display_change_te_irq_status(struct dsi_display *display,
 	}
 }
 
-static void dsi_display_register_te_irq(struct dsi_display *display)
+static int dsi_display_register_te_irq(struct dsi_display *display)
 {
-	int rc = 0;
-	struct platform_device *pdev;
+	int rc, te_irq;
 	struct device *dev;
-	unsigned int te_irq, tlmm_gpio_cfg;
+	unsigned int tlmm_gpio_cfg;
+	void __iomem *gpio_cfg;
 	struct resource te_res;
 
-	pdev = display->pdev;
-	if (!pdev) {
+	if (!display->pdev) {
 		DSI_ERR("invalid platform device\n");
-		return;
+		return -ENODEV;
 	}
-
-	dev = &pdev->dev;
-	if (!dev) {
-		DSI_ERR("invalid device\n");
-		return;
-	}
+	dev = &display->pdev->dev;
 
 	if (display->trusted_vm_env) {
 		DSI_INFO("GPIO's are not enabled in trusted VM\n");
-		return;
+		return -EOPNOTSUPP;
 	}
 
 	if (!gpio_is_valid(display->disp_te_gpio)) {
@@ -578,15 +501,25 @@ static void dsi_display_register_te_irq(struct dsi_display *display)
 		goto error;
 	}
 
-	init_completion(&display->esd_te_gate);
 	te_irq = gpio_to_irq(display->disp_te_gpio);
+	if (te_irq < 0) {
+		rc = te_irq;
+		goto error;
+	}
+	if (!msm_gpio_get_pin_address(display->disp_te_gpio, &te_res)) {
+		DSI_ERR("Failed to get GPIO pin address\n");
+		rc = -ENODEV;
+		goto error;
+	}
+	gpio_cfg = ioremap(te_res.start, TLMM_GPIO_CFG_LEN);
+	if (!gpio_cfg) {
+		rc = -ENOMEM;
+		goto error;
+	}
 
+	init_completion(&display->esd_te_gate);
 	/* Avoid deferred spurious irqs with disable_irq() */
 	irq_set_status_flags(te_irq, IRQ_DISABLE_UNLAZY);
-
-	rc = msm_gpio_get_pin_address(display->disp_te_gpio, &te_res);
-	if (!rc)
-		DSI_ERR("Failed to get GPIO pin address\n");
 
 	/*
 	 * The FUNC_SEL value of the TLMM_GPIO_CFG register resets
@@ -595,16 +528,15 @@ static void dsi_display_register_te_irq(struct dsi_display *display)
 	 * first TE IRQ registration. Read the TE GPIO configuration before
 	 * IRQ registration to restore it after registration.
 	 */
-	tlmm_gpio_cfg = DSI_GEN_R32(devm_ioremap(&display->pdev->dev, te_res.start,
-				TLMM_GPIO_CFG_LEN), TLMM_GPIO_CFG_OFFSET);
+	tlmm_gpio_cfg = DSI_GEN_R32(gpio_cfg, TLMM_GPIO_CFG_OFFSET);
 
 	rc = devm_request_irq(dev, te_irq, dsi_display_panel_te_irq_handler,
 			      IRQF_TRIGGER_FALLING | IRQF_ONESHOT,
 			      "TE_GPIO", display);
 
 	/* Restore TE gpio configuration after IRQ registration */
-	DSI_GEN_W32(devm_ioremap(&display->pdev->dev, te_res.start,
-				TLMM_GPIO_CFG_LEN), TLMM_GPIO_CFG_OFFSET, tlmm_gpio_cfg);
+	DSI_GEN_W32(gpio_cfg, TLMM_GPIO_CFG_OFFSET, tlmm_gpio_cfg);
+	iounmap(gpio_cfg);
 
 	if (rc) {
 		DSI_ERR("TE request_irq failed for ESD rc:%d\n", rc);
@@ -615,13 +547,14 @@ static void dsi_display_register_te_irq(struct dsi_display *display)
 	disable_irq(te_irq);
 	display->is_te_irq_enabled = false;
 
-	return;
+	return te_irq;
 
 error:
 	/* disable the TE based ESD check */
 	DSI_WARN("Unable to register for TE IRQ\n");
 	if (display->panel->esd_config.status_mode == ESD_MODE_PANEL_TE)
 		display->panel->esd_config.esd_enabled = false;
+	return rc;
 }
 
 /* Allocate memory for cmd dma tx buffer */
@@ -722,20 +655,12 @@ static bool dsi_display_validate_reg_read(struct dsi_panel *panel)
 
 	for (j = 0; j < config->groups; ++j) {
 		for (i = 0; i < len; ++i) {
-#ifdef MI_DISPLAY_MODIFY
-			if (config->return_buf[i] != config->status_value[group + i]) {
-				DISP_INFO("[esd check]return_buf[%d] = 0x%02X, status_value[%d] 0x%02X\n",
-						i, config->return_buf[i], group + i, config->status_value[group + i]);
-				break;
-			}
-#else
 			if (config->return_buf[i] !=
 				config->status_value[group + i]) {
 				DRM_ERROR("mismatch: 0x%x\n",
 						config->return_buf[i]);
 				break;
 			}
-#endif
 		}
 
 		if (i == len)
@@ -1048,26 +973,19 @@ static int dsi_display_status_bta_request(struct dsi_display *display)
 	return rc;
 }
 
-static void dsi_display_release_te_irq(struct dsi_display *display)
-{
-	int te_irq = 0;
-
-	te_irq = gpio_to_irq(display->disp_te_gpio);
-	if (te_irq)
-		free_irq(te_irq, display);
-}
-
 static int dsi_display_status_check_te(struct dsi_display *display,
 		int rechecks)
 {
-	int rc = 1, i = 0;
+	int rc = 1, i, te_irq;
 	int const esd_te_timeout = msecs_to_jiffies(3*20);
 
 	if (!rechecks)
 		return rc;
 
 	/* register te irq handler */
-	dsi_display_register_te_irq(display);
+	te_irq = dsi_display_register_te_irq(display);
+	if (te_irq < 0)
+		return te_irq;
 
 	dsi_display_change_te_irq_status(display, true);
 
@@ -1075,18 +993,15 @@ static int dsi_display_status_check_te(struct dsi_display *display,
 		reinit_completion(&display->esd_te_gate);
 		if (!wait_for_completion_timeout(&display->esd_te_gate,
 					esd_te_timeout)) {
-#ifdef MI_DISPLAY_MODIFY
-			DSI_ERR("%s-%s: TE check failed\n", display->display_type, display->name);
-#else
 			DSI_ERR("TE check failed\n");
-#endif
-			dsi_display_change_te_irq_status(display, false);
-			return -EINVAL;
+			rc = -EINVAL;
+			break;
 		}
 	}
 
 	dsi_display_change_te_irq_status(display, false);
-	dsi_display_release_te_irq(display);
+	irq_clear_status_flags(te_irq, IRQ_DISABLE_UNLAZY);
+	devm_free_irq(&display->pdev->dev, te_irq, display);
 
 	return rc;
 }
@@ -1108,9 +1023,6 @@ int dsi_display_check_status(struct drm_connector *connector, void *display,
 					bool te_check_override)
 {
 	struct dsi_display *dsi_display = display;
-#ifdef MI_DISPLAY_MODIFY
-	struct drm_panel_esd_config *esd;
-#endif
 	struct dsi_panel *panel;
 	u32 status_mode;
 	int rc = 0x1;
@@ -1118,10 +1030,6 @@ int dsi_display_check_status(struct drm_connector *connector, void *display,
 
 	if (!dsi_display || !dsi_display->panel)
 		return -EINVAL;
-
-#ifdef MI_DISPLAY_MODIFY
-	SDE_ATRACE_BEGIN("dsi_display_check_status");
-#endif
 
 	panel = dsi_display->panel;
 
@@ -1147,15 +1055,8 @@ int dsi_display_check_status(struct drm_connector *connector, void *display,
 	}
 	SDE_EVT32(SDE_EVTLOG_FUNC_ENTRY, status_mode, te_check_override);
 
-#ifdef MI_DISPLAY_MODIFY
-	if (te_check_override && gpio_is_valid(dsi_display->disp_te_gpio)){
-		status_mode = ESD_MODE_PANEL_TE;
-		te_rechecks = MAX_TE_RECHECKS;
-	}
-#else
 	if (te_check_override)
 		te_rechecks = MAX_TE_RECHECKS;
-#endif
 
 	if ((dsi_display->trusted_vm_env) ||
 			(panel->panel_mode == DSI_OP_VIDEO_MODE))
@@ -1169,20 +1070,7 @@ int dsi_display_check_status(struct drm_connector *connector, void *display,
 	dsi_display_toggle_error_interrupt_status(dsi_display, false);
 
 	if (status_mode == ESD_MODE_REG_READ) {
-#ifdef MI_DISPLAY_MODIFY
-		esd = &(panel->esd_config);
-		if (esd->offset_cmd.count != 0) {
-			rc = mi_dsi_panel_write_cmd_set(dsi_display->panel, &esd->offset_cmd);
-			DSI_DEBUG("wirte esd reg offset command rc = %d\n", rc);
-		}
-#endif
 		rc = dsi_display_status_reg_read(dsi_display);
-#ifdef MI_DISPLAY_MODIFY
-		if (esd->after_cmd.count != 0) {
-			mi_dsi_panel_write_cmd_set(dsi_display->panel, &esd->after_cmd);
-			DSI_DEBUG("wirte esd reg after command rc = %d\n", rc);
-		}
-#endif
 	} else if (status_mode == ESD_MODE_SW_BTA) {
 		rc = dsi_display_status_bta_request(dsi_display);
 	} else if (status_mode == ESD_MODE_PANEL_TE) {
@@ -1216,20 +1104,11 @@ release_panel_lock:
 	dsi_panel_release_panel_lock(panel);
 	SDE_EVT32(SDE_EVTLOG_FUNC_EXIT, rc);
 
-#ifdef MI_DISPLAY_MODIFY
-	SDE_ATRACE_END("dsi_display_check_status");
-#endif
-
 	return rc;
 }
 
-#ifdef MI_DISPLAY_MODIFY
-int dsi_display_ctrl_get_host_init_state(struct dsi_display *dsi_display,
-		bool *state)
-#else
 static int dsi_display_ctrl_get_host_init_state(struct dsi_display *dsi_display,
 		bool *state)
-#endif
 {
 	struct dsi_display_ctrl *ctrl;
 	int i, rc = -EINVAL;
@@ -1247,13 +1126,8 @@ static int dsi_display_ctrl_get_host_init_state(struct dsi_display *dsi_display,
 	return rc;
 }
 
-#ifdef MI_DISPLAY_MODIFY
-int dsi_display_cmd_rx(struct dsi_display *display,
-			      struct dsi_cmd_desc *cmd)
-#else
 static int dsi_display_cmd_rx(struct dsi_display *display,
 			      struct dsi_cmd_desc *cmd)
-#endif
 {
 	struct dsi_display_ctrl *m_ctrl = NULL;
 	u32 flags = 0;
@@ -1295,66 +1169,10 @@ static int dsi_display_cmd_rx(struct dsi_display *display,
 enable_error_interrupts:
 	dsi_display_toggle_error_interrupt_status(display, true);
 	dsi_display_clk_ctrl(display->dsi_clk_handle, DSI_CORE_CLK | DSI_LINK_CLK, DSI_CLK_OFF);
-#ifdef MI_DISPLAY_MODIFY
-	if (rc <= 0) {
-		DISP_ERROR("[DSI] Display command receive failed, rc=%d\n", rc);
-	}
-#endif
 release_panel_lock:
 	dsi_panel_release_panel_lock(display->panel);
 	return rc;
 }
-
-#ifdef MI_DISPLAY_MODIFY
-int dsi_display_cmd_rx_panel_locked(struct dsi_display *display, struct dsi_cmd_desc *cmd)
-{
-	struct dsi_display_ctrl *m_ctrl = NULL;
-	u32 flags = 0;
-	int rc = 0;
-
-	if (!display || !display->panel)
-		return -EINVAL;
-
-	m_ctrl = &display->ctrl[display->cmd_master_idx];
-	if (!m_ctrl || !m_ctrl->ctrl)
-		return -EINVAL;
-
-	if (!display->panel->panel_initialized) {
-		DSI_DEBUG("panel not initialized\n");
-		return rc;
-	}
-
-	if (phy_pll_bypass(display))
-		return rc;
-
-	flags = DSI_CTRL_CMD_READ;
-
-	dsi_display_clk_ctrl(display->dsi_clk_handle, DSI_CORE_CLK | DSI_LINK_CLK, DSI_CLK_ON);
-	dsi_display_toggle_error_interrupt_status(display, false);
-	cmd->ctrl_flags = flags;
-	dsi_display_set_cmd_tx_ctrl_flags(display, cmd);
-	rc = dsi_ctrl_transfer_prepare(m_ctrl->ctrl, cmd->ctrl_flags);
-	if (rc) {
-		DSI_ERR("prepare for rx cmd transfer failed rc = %d\n", rc);
-		dsi_display_toggle_error_interrupt_status(display, true);
-		dsi_display_clk_ctrl(display->dsi_clk_handle, DSI_CORE_CLK | DSI_LINK_CLK, DSI_CLK_OFF);
-		return rc;
-	}
-	rc = dsi_ctrl_cmd_transfer(m_ctrl->ctrl, cmd, false);
-	if (rc <= 0)
-		DSI_ERR("rx cmd transfer failed rc = %d\n", rc);
-	dsi_ctrl_transfer_unprepare(m_ctrl->ctrl, cmd->ctrl_flags);
-
-	dsi_display_toggle_error_interrupt_status(display, true);
-	dsi_display_clk_ctrl(display->dsi_clk_handle, DSI_CORE_CLK | DSI_LINK_CLK, DSI_CLK_OFF);
-
-	if (rc <= 0) {
-		DISP_ERROR("[DSI] Display command receive failed, rc=%d\n", rc);
-	}
-
-	return rc;
-}
-#endif
 
 
 int dsi_display_cmd_transfer(struct drm_connector *connector,
@@ -1636,9 +1454,6 @@ int dsi_display_set_power(struct drm_connector *connector,
 
 		break;
 	case SDE_MODE_DPMS_OFF:
-		mi_disp_feature_event_notify_by_type(mi_get_disp_id(display->display_type),
-			MI_DISP_EVENT_POWER, sizeof(power_mode), power_mode);
-		fallthrough;
 	default:
 		return rc;
 	}
@@ -1647,11 +1462,8 @@ int dsi_display_set_power(struct drm_connector *connector,
 	DSI_DEBUG("Power mode transition from %d to %d %s",
 			display->panel->power_mode, power_mode,
 			rc ? "failed" : "successful");
-	if (!rc) {
+	if (!rc)
 		display->panel->power_mode = power_mode;
-		mi_disp_feature_event_notify_by_type(mi_get_disp_id(display->display_type),
-			MI_DISP_EVENT_POWER, sizeof(power_mode), power_mode);
-	}
 
 	return rc;
 }
@@ -3750,15 +3562,18 @@ error:
 	return rc;
 }
 
+/* R79: read-only MI flatmode validation using the panel's own DT commands. */
+#include "myron_flatmode.h"
+
 static ssize_t dsi_host_transfer(struct mipi_dsi_host *host, const struct mipi_dsi_msg *msg)
 {
 	int rc = 0;
-	struct dsi_cmd_desc cmd;
+	struct dsi_cmd_desc cmd = {0};
 	struct dsi_display *display;
 
-	if (!msg) {
+	if (!host || !msg) {
 		DSI_ERR("Invalid params\n");
-		return 0;
+		return -EINVAL;
 	}
 
 	display = to_dsi_display(host);
@@ -3767,6 +3582,8 @@ static ssize_t dsi_host_transfer(struct mipi_dsi_host *host, const struct mipi_d
 	cmd.ctrl = 0;
 	cmd.post_wait_ms = 0;
 	cmd.ctrl_flags = 0;
+	/* HFI consumes this field; standalone DCS writes must terminate a batch. */
+	cmd.last_command = !(msg->flags & MIPI_DSI_MSG_BATCH_COMMAND);
 
 	if (display->ctrl[0].ctrl->disp_op == MSM_DISP_OP_HFI)
 		rc = dsi_hfi_host_transfer_sub(host, &cmd);
@@ -5823,6 +5640,8 @@ static int _dsi_display_dev_deinit(struct dsi_display *display)
 
 	mutex_lock(&display->display_lock);
 
+	myron_mi_clone_detach(display);
+
 	rc = dsi_display_res_deinit(display);
 	if (rc)
 		DSI_ERR("[%s] failed to deinitialize resource, rc=%d\n",
@@ -6395,16 +6214,6 @@ static int dsi_display_bind(struct device *dev,
 	if (!rc)
 		dsi_display_manager_register(display);
 
-#ifdef MI_DISPLAY_MODIFY
-	rc = mi_disp_feature_attach_display(display,
-			mi_get_disp_id(display->display_type), MI_INTF_DSI);
-	if (rc) {
-		DISP_ERROR("failed to attach %s display(%s intf)\n",
-			get_disp_id_name(mi_get_disp_id(display->display_type)),
-			get_disp_intf_type_name(MI_INTF_DSI));
-	}
-#endif
-
 	display_node_count = dsi_display_get_display_node_count(display);
 
 	/* If there is only one DSI display, it should be set as the primary display.*/
@@ -6412,6 +6221,16 @@ static int dsi_display_bind(struct device *dev,
 			&& !strcmp(display->display_type, "secondary")) {
 		DSI_INFO("changing the display_type from secondary to primary\n");
 		display->display_type = "primary";
+	}
+
+	/* Scope to the successfully bound, selected primary panel. Failure must not
+	 * undo an otherwise successful display bind.
+	 */
+	if (!rc && !strcmp(display->display_type, "primary")) {
+		int clone_rc = myron_mi_clone_attach(display);
+
+		if (clone_rc)
+			DSI_WARN("MYRON_R78 clone attach failed rc=%d\n", clone_rc);
 	}
 
 	goto error;
@@ -6462,6 +6281,8 @@ static void dsi_display_unbind(struct device *dev,
 	}
 
 	mutex_lock(&display->display_lock);
+
+	myron_mi_clone_detach(display);
 
 	/* remove the display from the manager list */
 	dsi_display_manager_unregister(display);
@@ -7883,6 +7704,7 @@ int dsi_display_get_modes_helper(struct dsi_display *display,
 	struct dsi_host_common_cfg *host = &display->panel->host_config;
 	u64 dsi_clock;
 
+	pr_info("MYRON_R25 stage=modes_helper phase=enter timings=%u capacity=%u\n", (unsigned int)timing_mode_count, (unsigned int)display->panel->num_display_modes);
 	for (mode_idx = 0; mode_idx < timing_mode_count; mode_idx++) {
 		struct dsi_display_mode display_mode;
 		int topology_override = NO_OVERRIDE;
@@ -7890,6 +7712,7 @@ int dsi_display_get_modes_helper(struct dsi_display *display,
 		u32 frame_threshold_us = ctrl->ctrl->frame_threshold_time_us;
 		struct msm_dyn_clk_list *bit_clk_list;
 
+		pr_info("MYRON_R25 stage=mode_loop phase=enter index=%u array=%u capacity=%u\n", (unsigned int)mode_idx, (unsigned int)array_idx, (unsigned int)display->panel->num_display_modes);
 		memset(&display_mode, 0, sizeof(display_mode));
 
 		display_mode.priv_info = kzalloc(sizeof(*display_mode.priv_info), GFP_KERNEL);
@@ -7909,6 +7732,7 @@ int dsi_display_get_modes_helper(struct dsi_display *display,
 		rc = dsi_panel_get_mode(display->panel, mode_idx,
 						&display_mode,
 						topology_override);
+		pr_info("MYRON_R25 stage=mode_panel phase=return index=%u rc=%d\n", (unsigned int)mode_idx, rc);
 		if (rc) {
 			DSI_ERR("[%s] failed to get mode idx %d from panel\n",
 				   display->name, mode_idx);
@@ -7943,9 +7767,11 @@ int dsi_display_get_modes_helper(struct dsi_display *display,
 
 		/* Calculate dsi frame transfer time */
 		if (support_cmd_mode) {
+			pr_info("MYRON_R25 stage=mode_transfer phase=enter index=%u threshold=%u\n", (unsigned int)mode_idx, (unsigned int)frame_threshold_us);
 			dsi_panel_calc_dsi_transfer_time(
 					&display->panel->host_config,
 					&display_mode, frame_threshold_us);
+			pr_info("MYRON_R25 stage=mode_transfer phase=return index=%u transfer_us=%u\n", (unsigned int)mode_idx, (unsigned int)display_mode.timing.dsi_transfer_time_us);
 			display_mode.priv_info->dsi_transfer_time_us =
 				display_mode.timing.dsi_transfer_time_us;
 			display_mode.priv_info->min_dsi_clk_hz =
@@ -7976,7 +7802,9 @@ int dsi_display_get_modes_helper(struct dsi_display *display,
 			display_mode.pixel_clk_khz *= display->ctrl_count;
 		}
 
+		pr_info("MYRON_R25 stage=mode_clock phase=enter index=%u array=%u\n", (unsigned int)mode_idx, (unsigned int)array_idx);
 		dsi_clock = dsi_display_caculate_dsi_clock(display, &display->modes[0]);
+		pr_info("MYRON_R25 stage=mode_clock phase=return index=%u clock=%llu\n", (unsigned int)mode_idx, (unsigned long long)dsi_clock);
 
 		start = array_idx;
 		for (i = 0; i < num_dfps_rates; i++) {
@@ -7990,7 +7818,9 @@ int dsi_display_get_modes_helper(struct dsi_display *display,
 				return rc;
 			}
 
+			pr_info("MYRON_R25 stage=mode_copy phase=enter index=%u array=%u capacity=%u dfps_index=%d dfps_count=%u\n", (unsigned int)mode_idx, (unsigned int)array_idx, (unsigned int)display->panel->num_display_modes, i, (unsigned int)num_dfps_rates);
 			memcpy(sub_mode, &display_mode, sizeof(display_mode));
+			pr_info("MYRON_R25 stage=mode_copy phase=return index=%u array=%u\n", (unsigned int)mode_idx, (unsigned int)array_idx);
 			array_idx++;
 
 			/*
@@ -8057,15 +7887,19 @@ int dsi_display_get_modes_helper(struct dsi_display *display,
 		}
 		end = array_idx;
 
+		pr_info("MYRON_R25 stage=mode_bit_clks phase=enter index=%u start=%d end=%d\n", (unsigned int)mode_idx, start, end);
 		_dsi_display_populate_bit_clks(display, start, end);
+		pr_info("MYRON_R25 stage=mode_bit_clks phase=return index=%u\n", (unsigned int)mode_idx);
 
 		if (is_preferred) {
 			/* Set first timing sub mode as preferred mode */
 			display->modes[start].is_preferred = true;
 		}
 
+		pr_info("MYRON_R25 stage=mode_dms phase=enter index=%u\n", (unsigned int)mode_idx);
 		rc = _dsi_display_check_dms_caps(display, &display_mode, dms_vid_caps,
 			&display->modes[0], dsi_clock);
+		pr_info("MYRON_R25 stage=mode_dms phase=return index=%u rc=%d\n", (unsigned int)mode_idx, rc);
 		if (rc) {
 			DSI_ERR("invalid dynamic mode setting configuration\n");
 			return rc;
@@ -8081,10 +7915,15 @@ int dsi_display_get_modes_helper(struct dsi_display *display,
 
 			kfree(display_mode.priv_info);
 		}
+		pr_info("MYRON_R25 stage=mode_loop phase=return index=%u array=%u\n", (unsigned int)mode_idx, (unsigned int)array_idx);
+		myron_r27_log_window("mode_loop_return");
 	}
 
 	if (dsc_modes && nondsc_modes)
 		display->panel->dsc_switch_supported = true;
+
+	pr_info("MYRON_R25 stage=modes_helper phase=return rc=%d produced=%u capacity=%u\n", rc, (unsigned int)array_idx, (unsigned int)display->panel->num_display_modes);
+	myron_r27_log_window("modes_helper_return");
 
 	return rc;
 }
@@ -8102,6 +7941,8 @@ int dsi_display_get_modes(struct dsi_display *display,
 	struct dsi_esync_capabilities *esync_caps;
 	struct dsi_dms_vid_caps *dms_vid_caps;
 
+	pr_info("MYRON_R25 stage=display_modes phase=enter\n");
+	myron_r27_log_window("display_modes_enter");
 	if (!display || !out_modes) {
 		DSI_ERR("Invalid params\n");
 		return -EINVAL;
@@ -8117,8 +7958,10 @@ int dsi_display_get_modes(struct dsi_display *display,
 
 	display_mode_count = display->panel->num_display_modes;
 
+	pr_info("MYRON_R25 stage=modes_alloc phase=enter capacity=%u\n", (unsigned int)display_mode_count);
 	display->modes = kcalloc(display_mode_count, sizeof(*display->modes),
 			GFP_KERNEL);
+	pr_info("MYRON_R25 stage=modes_alloc phase=return capacity=%u null=%d\n", (unsigned int)display_mode_count, !display->modes);
 	if (!display->modes) {
 		rc = -ENOMEM;
 		goto error;
@@ -8144,8 +7987,12 @@ int dsi_display_get_modes(struct dsi_display *display,
 		(display->cmdline_timing >= timing_mode_count))
 		display->cmdline_timing = NO_OVERRIDE;
 
+	pr_info("MYRON_R25 stage=display_modes_helper phase=enter timings=%u capacity=%u\n", (unsigned int)timing_mode_count, (unsigned int)display_mode_count);
+	myron_r27_log_window("display_modes_helper_enter");
 	rc = dsi_display_get_modes_helper(display, ctrl, timing_mode_count,
 			dfps_caps, qsync_caps, dyn_clk_caps, avr_caps, esync_caps, dms_vid_caps);
+	pr_info("MYRON_R25 stage=display_modes_helper phase=return rc=%d\n", rc);
+	myron_r27_log_window("display_modes_helper_return");
 	if (rc)
 		goto error;
 
@@ -8159,7 +8006,10 @@ error:
 		display->modes = NULL;
 	}
 
+	pr_info("MYRON_R25 stage=display_modes_unlock phase=enter rc=%d\n", rc);
 	mutex_unlock(&display->display_lock);
+	pr_info("MYRON_R25 stage=display_modes phase=return rc=%d\n", rc);
+	myron_r27_log_window("display_modes_return");
 	return rc;
 }
 
@@ -8225,6 +8075,7 @@ int dsi_display_get_default_lms(void *dsi_display, u32 *num_lm)
 	u32 count, i;
 	int rc = 0;
 
+	pr_info("MYRON_R25 stage=default_lms phase=enter\n");
 	*num_lm = 0;
 
 	mutex_lock(&display->display_lock);
@@ -8235,6 +8086,7 @@ int dsi_display_get_default_lms(void *dsi_display, u32 *num_lm)
 		struct dsi_display_mode *m;
 
 		rc = dsi_display_get_modes(display, &m);
+		pr_info("MYRON_R25 stage=default_lms_modes phase=return rc=%d\n", rc);
 		if (rc)
 			return rc;
 	}
@@ -8243,9 +8095,13 @@ int dsi_display_get_default_lms(void *dsi_display, u32 *num_lm)
 	for (i = 0; i < count; i++) {
 		struct dsi_display_mode *m = &display->modes[i];
 
+		pr_info("MYRON_R25 stage=default_lm_mode phase=enter index=%u count=%u\n", (unsigned int)i, (unsigned int)count);
 		*num_lm = max(m->priv_info->topology.num_lm, *num_lm);
+		pr_info("MYRON_R25 stage=default_lm_mode phase=return index=%u num_lm=%u\n", (unsigned int)i, (unsigned int)*num_lm);
 	}
 	mutex_unlock(&display->display_lock);
+
+	pr_info("MYRON_R25 stage=default_lms phase=return rc=%d num_lm=%u\n", rc, (unsigned int)*num_lm);
 
 	return rc;
 }
@@ -10346,9 +10202,6 @@ int dsi_display_ctl_pre_transition(void *display)
 
 int dsi_display_ctl_post_transition(void *display)
 {
-#ifdef MI_DISPLAY_MODIFY
-	mi_disp_feature_init();
-#endif
 
 	struct dsi_display *disp = (struct dsi_display *)display;
 
@@ -10374,9 +10227,6 @@ void __init dsi_display_register(void)
 
 void __exit dsi_display_unregister(void)
 {
-#ifdef MI_DISPLAY_MODIFY
-	mi_disp_feature_deinit();
-#endif
 	platform_driver_unregister(&dsi_display_driver);
 	dsi_ctrl_drv_unregister();
 	dsi_phy_drv_unregister();

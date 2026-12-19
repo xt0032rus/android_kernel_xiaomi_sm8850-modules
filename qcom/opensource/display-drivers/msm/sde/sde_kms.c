@@ -77,11 +77,6 @@
 #define CREATE_TRACE_POINTS
 #include "sde_trace.h"
 
-#ifdef MI_DISPLAY_MODIFY
-#include "mi_dsi_display.h"
-#include "mi_disp_print.h"
-#endif
-
 #if IS_ENABLED(CONFIG_SMMU_PROXY)
 #include <smmu-proxy/include/uapi/linux/qti-smmu-proxy.h>
 #include <smmu-proxy/linux/qti-smmu-proxy.h>
@@ -273,16 +268,6 @@ static void sde_kms_wait_for_frame_transfer_complete(struct msm_kms *kms,
 
 	if (!kms || !crtc || !crtc->state || !crtc->dev) {
 		SDE_ERROR("invalid params\n");
-		return;
-	}
-
-	if (!crtc->state->enable) {
-		SDE_DEBUG("[crtc:%d] not enable\n", crtc->base.id);
-		return;
-	}
-
-	if (!crtc->state->active) {
-		SDE_DEBUG("[crtc:%d] not active\n", crtc->base.id);
 		return;
 	}
 
@@ -854,29 +839,19 @@ static int _sde_kms_release_shared_buffer(unsigned long mem_addr,
 		return -EINVAL;
 	}
 
-#ifdef MI_DISPLAY_MODIFY
-	if (mi_dsi_display_ramdump_support()) {
-#endif
-		/* leave ramdump memory only if base address matches */
-		if (ramdump_base == mem_addr &&
-				ramdump_buffer_size <= splash_buffer_size) {
-			mem_addr +=  ramdump_buffer_size;
-			splash_buffer_size -= ramdump_buffer_size;
-		}
-#ifdef MI_DISPLAY_MODIFY
+	/* leave ramdump memory only if base address matches */
+	if (ramdump_base == mem_addr &&
+			ramdump_buffer_size <= splash_buffer_size) {
+		mem_addr +=  ramdump_buffer_size;
+		splash_buffer_size -= ramdump_buffer_size;
 	}
-#endif
 
 	pfn_start = mem_addr >> PAGE_SHIFT;
 	pfn_end = (mem_addr + splash_buffer_size) >> PAGE_SHIFT;
 
 #if (KERNEL_VERSION(6, 3, 0) > LINUX_VERSION_CODE)
 	#if (KERNEL_VERSION(5, 19, 0) <= LINUX_VERSION_CODE)
-#ifndef MI_DISPLAY_MODIFY
 		memblock_free((unsigned int *)mem_addr, splash_buffer_size);
-#else
-		memblock_free(__va(mem_addr), splash_buffer_size);
-#endif
 	#else
 		ret = memblock_free(mem_addr, splash_buffer_size);
 		if (ret) {
@@ -1105,13 +1080,6 @@ static void _sde_kms_drm_check_dpms(struct drm_atomic_state *old_state,
 	struct sde_encoder_virt *sde_enc;
 	int i, old_mode, new_mode, old_fps, new_fps;
 	enum panel_event_notifier_tag panel_type;
-#ifdef MI_DISPLAY_MODIFY
-	int notif_type;
-	struct mi_mode_info old_mode_info = {0};
-	struct mi_mode_info new_mode_info = {0};
-	ktime_t start_ktime;
-	s64 elapsed_us;
-#endif
 
 	for_each_old_connector_in_state(old_state, connector,
 			old_conn_state, i) {
@@ -1122,9 +1090,6 @@ static void _sde_kms_drm_check_dpms(struct drm_atomic_state *old_state,
 
 		new_fps = drm_mode_vrefresh(&crtc->state->mode);
 		new_mode = _sde_kms_get_blank(crtc->state, connector->state);
-#ifdef MI_DISPLAY_MODIFY
-		mi_sde_connector_state_get_mi_mode_info(connector->state, &new_mode_info);
-#endif
 
 		if (old_conn_state->crtc) {
 			old_crtc_state = drm_atomic_get_existing_crtc_state(
@@ -1133,19 +1098,12 @@ static void _sde_kms_drm_check_dpms(struct drm_atomic_state *old_state,
 			old_fps = drm_mode_vrefresh(&old_crtc_state->mode);
 			old_mode = _sde_kms_get_blank(old_crtc_state,
 							old_conn_state);
-#ifdef MI_DISPLAY_MODIFY
-			mi_sde_connector_state_get_mi_mode_info(old_conn_state, &old_mode_info);
-#endif
 		} else {
 			old_fps = 0;
 			old_mode = DRM_PANEL_EVENT_BLANK;
 		}
 
-#ifdef MI_DISPLAY_MODIFY
-		if ((old_mode != new_mode) || ((old_fps != new_fps) && (old_fps != 0))) {
-#else
 		if ((old_mode != new_mode) || (old_fps != new_fps)) {
-#endif
 			c_conn = to_sde_connector(connector);
 			SDE_EVT32(old_mode, new_mode, old_fps, new_fps,
 				c_conn->panel, crtc->state->active,
@@ -1162,15 +1120,8 @@ static void _sde_kms_drm_check_dpms(struct drm_atomic_state *old_state,
 			 * changes rather than fps change.
 			 */
 
-#ifdef MI_DISPLAY_MODIFY
-			if ((old_mode == new_mode) && (old_fps != new_fps))
-				notif_type = DRM_PANEL_EVENT_FPS_CHANGE;
-			else
-				notif_type = new_mode;
-#else
 			if ((old_mode == new_mode) && (old_fps != new_fps))
 				new_mode = DRM_PANEL_EVENT_FPS_CHANGE;
-#endif
 
 			if (!c_conn->panel)
 				continue;
@@ -1180,41 +1131,13 @@ static void _sde_kms_drm_check_dpms(struct drm_atomic_state *old_state,
 				PANEL_EVENT_NOTIFICATION_PRIMARY :
 				PANEL_EVENT_NOTIFICATION_SECONDARY;
 
-#ifdef MI_DISPLAY_MODIFY
-			notification.notif_type = notif_type;
-#else
 			notification.notif_type = new_mode;
-#endif
 			notification.panel = c_conn->panel;
 			notification.notif_data.old_fps = old_fps;
 			notification.notif_data.new_fps = new_fps;
 			notification.notif_data.early_trigger = is_pre_commit;
-#ifdef MI_DISPLAY_MODIFY
-			start_ktime = ktime_get();
-			SDE_ATRACE_BEGIN("panel_event_notification_trigger");
-#endif
 			panel_event_notification_trigger(panel_type,
 					&notification);
-#ifdef MI_DISPLAY_MODIFY
-			SDE_ATRACE_END("panel_event_notification_trigger");
-			elapsed_us = ktime_us_delta(ktime_get(), start_ktime);
-			if (is_pre_commit || elapsed_us > 1000) {
-				if (old_mode_info.ddic_mode == DDIC_MODE_NORMAL &&
-					new_mode_info.ddic_mode == DDIC_MODE_NORMAL) {
-					DISP_TIME_INFO("%s early_trigger:%d (power mode %d->%d, fps %d->%d) - %d.%d(ms)\n",
-						c_conn->name, is_pre_commit, old_mode, new_mode,
-						old_fps, new_fps, (int)(elapsed_us / 1000), (int)(elapsed_us % 1000));
-				} else {
-					DISP_TIME_INFO("%s early_trigger:%d (power mode %d->%d, fps %d@%s@%d:%d->%d@%s@%d:%d) - %d.%d(ms)\n",
-						c_conn->name, is_pre_commit, old_mode, new_mode,
-						old_fps, get_ddic_mode_name(old_mode_info.ddic_mode),
-						old_mode_info.sf_refresh_rate, old_mode_info.ddic_min_refresh_rate,
-						new_fps, get_ddic_mode_name(new_mode_info.ddic_mode),
-						new_mode_info.sf_refresh_rate, new_mode_info.ddic_min_refresh_rate,
-						(int)(elapsed_us / 1000), (int)(elapsed_us % 1000));
-				}
-			}
-#endif
 		}
 	}
 
@@ -2040,14 +1963,19 @@ static int _sde_kms_get_displays(struct sde_kms *sde_kms)
 {
 	int rc = -ENOMEM;
 
+	pr_info("MYRON_R23 stage=display_discovery phase=enter\n");
+
 	if (!sde_kms) {
 		SDE_ERROR("invalid sde kms\n");
+		pr_info("MYRON_R23 stage=display_discovery phase=return rc=%d\n", -EINVAL);
 		return -EINVAL;
 	}
 
 	/* dsi */
 	sde_kms->dsi_displays = NULL;
+	pr_info("MYRON_R23 stage=dsi_display_count phase=enter\n");
 	sde_kms->dsi_display_count = dsi_display_get_num_of_displays(sde_kms->dev);
+	pr_info("MYRON_R23 stage=dsi_display_count phase=return count=%d\n", sde_kms->dsi_display_count);
 	if (sde_kms->dsi_display_count) {
 		sde_kms->dsi_displays = kcalloc(sde_kms->dsi_display_count,
 				sizeof(void *),
@@ -2056,14 +1984,18 @@ static int _sde_kms_get_displays(struct sde_kms *sde_kms)
 			SDE_ERROR("failed to allocate dsi displays\n");
 			goto exit_deinit_dsi;
 		}
+		pr_info("MYRON_R23 stage=dsi_display_handles phase=enter\n");
 		sde_kms->dsi_display_count =
 			dsi_display_get_active_displays(sde_kms->dev, sde_kms->dsi_displays,
 					sde_kms->dsi_display_count);
+		pr_info("MYRON_R23 stage=dsi_display_handles phase=return count=%d\n", sde_kms->dsi_display_count);
 	}
 
 	/* wb */
 	sde_kms->wb_displays = NULL;
+	pr_info("MYRON_R23 stage=wb_display_count phase=enter\n");
 	sde_kms->wb_display_count = sde_wb_get_num_of_displays(sde_kms->dev);
+	pr_info("MYRON_R23 stage=wb_display_count phase=return count=%d\n", sde_kms->wb_display_count);
 	if (sde_kms->wb_display_count) {
 		sde_kms->wb_displays = kcalloc(sde_kms->wb_display_count,
 				sizeof(void *),
@@ -2072,14 +2004,18 @@ static int _sde_kms_get_displays(struct sde_kms *sde_kms)
 			SDE_ERROR("failed to allocate wb displays\n");
 			goto exit_deinit_wb;
 		}
+		pr_info("MYRON_R23 stage=wb_display_handles phase=enter\n");
 		sde_kms->wb_display_count =
 			wb_display_get_displays(sde_kms->dev, sde_kms->wb_displays,
 					sde_kms->wb_display_count);
+		pr_info("MYRON_R23 stage=wb_display_handles phase=return count=%d\n", sde_kms->wb_display_count);
 	}
 
 	/* dp */
 	sde_kms->dp_displays = NULL;
+	pr_info("MYRON_R23 stage=dp_display_count phase=enter\n");
 	sde_kms->dp_display_count = dp_display_get_num_of_displays(sde_kms->dev);
+	pr_info("MYRON_R23 stage=dp_display_count phase=return count=%d\n", sde_kms->dp_display_count);
 	if (sde_kms->dp_display_count) {
 		sde_kms->dp_displays = kcalloc(sde_kms->dp_display_count,
 				sizeof(void *), GFP_KERNEL);
@@ -2087,17 +2023,23 @@ static int _sde_kms_get_displays(struct sde_kms *sde_kms)
 			SDE_ERROR("failed to allocate dp displays\n");
 			goto exit_deinit_dp;
 		}
+		pr_info("MYRON_R23 stage=dp_display_handles phase=enter\n");
 		sde_kms->dp_display_count =
 			dp_display_get_displays(sde_kms->dev,
 					sde_kms->dp_displays,
 					sde_kms->dp_display_count);
+		pr_info("MYRON_R23 stage=dp_display_handles phase=return count=%d\n", sde_kms->dp_display_count);
 
+		pr_info("MYRON_R23 stage=dp_stream_count phase=enter\n");
 		sde_kms->dp_stream_count = dp_display_get_num_of_streams(sde_kms->dev);
+		pr_info("MYRON_R23 stage=dp_stream_count phase=return count=%d\n", sde_kms->dp_stream_count);
 	}
 
 	/* edp */
 	sde_kms->edp_displays = NULL;
+	pr_info("MYRON_R23 stage=edp_display_count phase=enter\n");
 	sde_kms->edp_display_count = edp_display_get_num_of_displays(sde_kms->dev);
+	pr_info("MYRON_R23 stage=edp_display_count phase=return count=%d\n", sde_kms->edp_display_count);
 	if (sde_kms->edp_display_count) {
 		sde_kms->edp_displays = kcalloc(sde_kms->edp_display_count,
 				sizeof(void *), GFP_KERNEL);
@@ -2106,10 +2048,14 @@ static int _sde_kms_get_displays(struct sde_kms *sde_kms)
 			goto exit_deinit_edp;
 		}
 
+		pr_info("MYRON_R23 stage=edp_display_handles phase=enter\n");
 		edp_display_get_displays(sde_kms);
+		pr_info("MYRON_R23 stage=edp_display_handles phase=return\n");
 	}
 
+	pr_info("MYRON_R23 stage=builtin_display_count phase=enter\n");
 	sde_kms->builtin_disp_count = sde_get_builtin_disp_count(sde_kms->dev);
+	pr_info("MYRON_R23 stage=builtin_display_count phase=return count=%d\n", sde_kms->builtin_disp_count);
 
 	/* cac loopback display */
 	sde_kms->lb_displays = NULL;
@@ -2124,12 +2070,16 @@ static int _sde_kms_get_displays(struct sde_kms *sde_kms)
 			goto exit_deinit_lb;
 		}
 
+		pr_info("MYRON_R23 stage=lb_display_handles phase=enter\n");
 		lb_display_get_displays(sde_kms);
+		pr_info("MYRON_R23 stage=lb_display_handles phase=return\n");
 	}
 
 	/* hdmi */
 	sde_kms->hdmi_displays = NULL;
+	pr_info("MYRON_R23 stage=hdmi_display_count phase=enter\n");
 	sde_kms->hdmi_display_count = hdmi_display_get_num_of_displays(sde_kms->dev);
+	pr_info("MYRON_R23 stage=hdmi_display_count phase=return count=%d\n", sde_kms->hdmi_display_count);
 	if (sde_kms->hdmi_display_count) {
 		sde_kms->hdmi_displays = kcalloc(sde_kms->hdmi_display_count,
 				sizeof(void *),
@@ -2138,13 +2088,16 @@ static int _sde_kms_get_displays(struct sde_kms *sde_kms)
 			SDE_ERROR("failed to allocate hdmi displays\n");
 			goto exit_deinit_hdmi;
 		}
+		pr_info("MYRON_R23 stage=hdmi_display_handles phase=enter\n");
 		sde_kms->hdmi_display_count =
 			hdmi_display_get_displays(sde_kms->dev,
 					sde_kms->hdmi_displays,
 					sde_kms->hdmi_display_count);
+		pr_info("MYRON_R23 stage=hdmi_display_handles phase=return count=%d\n", sde_kms->hdmi_display_count);
 	}
 
 
+	pr_info("MYRON_R23 stage=display_discovery phase=return rc=0\n");
 	return 0;
 
 exit_deinit_hdmi:
@@ -2177,6 +2130,7 @@ exit_deinit_dsi:
 	kfree(sde_kms->dsi_displays);
 	sde_kms->dsi_display_count = 0;
 	sde_kms->dsi_displays = NULL;
+	pr_info("MYRON_R23 stage=display_discovery phase=return rc=%d\n", rc);
 	return rc;
 }
 
@@ -2247,7 +2201,9 @@ int setup_hdmi_displays(struct drm_device *dev,
 		encoder = NULL;
 
 		memset(&info, 0x0, sizeof(info));
+		pr_info("MYRON_R23 stage=hdmi_display_info phase=enter index=%d\n", i);
 		rc = hdmi_connector_get_info(NULL, &info, display);
+		pr_info("MYRON_R23 stage=hdmi_display_info phase=return index=%d rc=%d\n", i, rc);
 		if (rc) {
 			SDE_ERROR("failed to read hdmi info, %d\n", rc);
 			continue;
@@ -2259,9 +2215,13 @@ int setup_hdmi_displays(struct drm_device *dev,
 		//info.h_tile_instance[0] = dp_info.intf_idx[0];
 
 		snprintf(cesta_client_name, sizeof(cesta_client_name), "hdmi%u", i);
+		pr_info("MYRON_R23 stage=hdmi_cesta phase=enter index=%d\n", i);
 		cesta_client = sde_cesta_create_client(DPUID(dev), cesta_client_name);
+		pr_info("MYRON_R23 stage=hdmi_cesta phase=return index=%d rc=%ld null=%d\n", i, IS_ERR(cesta_client) ? PTR_ERR(cesta_client) : 0L, !cesta_client);
 
+		pr_info("MYRON_R23 stage=hdmi_encoder phase=enter index=%d\n", i);
 		encoder = sde_encoder_init(dev, &info, cesta_client);
+		pr_info("MYRON_R23 stage=hdmi_encoder phase=return index=%d rc=%ld null=%d\n", i, IS_ERR(encoder) ? PTR_ERR(encoder) : 0L, !encoder);
 		if (IS_ERR_OR_NULL(encoder)) {
 			SDE_ERROR("hdmi encoder init failed %d\n", i);
 			continue;
@@ -2269,14 +2229,17 @@ int setup_hdmi_displays(struct drm_device *dev,
 
 		// FIXME: mixer count = total - dsi mixers.
 		// hdmi or dp are free to use.
+		pr_info("MYRON_R23 stage=hdmi_bridge phase=enter index=%d\n", i);
 		rc = hdmi_drm_bridge_init(display, encoder,
 				max_dp_mixer_count, max_dp_dsc_count);
+		pr_info("MYRON_R23 stage=hdmi_bridge phase=return index=%d rc=%d\n", i, rc);
 		if (rc) {
 			SDE_ERROR("hdmi bridge %d init failed, %d\n", i, rc);
 			sde_encoder_destroy(encoder);
 			continue;
 		}
 
+		pr_info("MYRON_R23 stage=hdmi_connector phase=enter index=%d\n", i);
 		connector = sde_connector_init(dev,
 					encoder,
 					NULL,
@@ -2284,6 +2247,7 @@ int setup_hdmi_displays(struct drm_device *dev,
 					&hdmi_ops,
 					connector_poll,
 					DRM_MODE_CONNECTOR_HDMIA, false);
+		pr_info("MYRON_R23 stage=hdmi_connector phase=return index=%d rc=%ld null=%d\n", i, IS_ERR(connector) ? PTR_ERR(connector) : 0L, !connector);
 		if (connector) {
 			priv->encoders[priv->num_encoders++] = encoder;
 			priv->connectors[priv->num_connectors++] = connector;
@@ -2319,21 +2283,27 @@ void setup_loopback_displays(struct drm_device *dev,
 		display = sde_kms->lb_displays[i];
 		encoder = NULL;
 		memset(&info, 0x0, sizeof(info));
+		pr_info("MYRON_R23 stage=lb_display_info phase=enter index=%d\n", i);
 		rc = sde_lb_display_get_info(NULL, &info, display);
+		pr_info("MYRON_R23 stage=lb_display_info phase=return index=%d rc=%d\n", i, rc);
 		if (rc) {
 			SDE_ERROR("lb get info %d failed\n", i);
 			continue;
 		}
 
+		pr_info("MYRON_R23 stage=lb_encoder phase=enter index=%d\n", i);
 		encoder = sde_encoder_init(dev, &info, NULL);
+		pr_info("MYRON_R23 stage=lb_encoder phase=return index=%d rc=%ld null=%d\n", i, IS_ERR(encoder) ? PTR_ERR(encoder) : 0L, !encoder);
 		if (IS_ERR_OR_NULL(encoder)) {
 			SDE_ERROR("encoder init failed for loopback %d\n", i);
 			continue;
 		}
 
+		pr_info("MYRON_R23 stage=lb_connector phase=enter index=%d\n", i);
 		connector = sde_connector_init(dev, encoder, 0, display,
 				&virt_ops, DRM_CONNECTOR_POLL_HPD,
 				DRM_MODE_CONNECTOR_VIRTUAL, false);
+		pr_info("MYRON_R23 stage=lb_connector phase=return index=%d rc=%ld null=%d\n", i, IS_ERR(connector) ? PTR_ERR(connector) : 0L, !connector);
 		if (!IS_ERR_OR_NULL(connector)) {
 			priv->encoders[priv->num_encoders++] = encoder;
 			priv->connectors[priv->num_connectors++] = connector;
@@ -2455,8 +2425,11 @@ static int _sde_kms_setup_displays(struct drm_device *dev,
 	u32 max_dp_dsc_count, max_dp_mixer_count;
 	char cesta_client_name[32];
 
+	pr_info("MYRON_R23 stage=display_setup phase=enter\n");
+
 	if (!dev || !priv || !sde_kms) {
 		SDE_ERROR("invalid argument(s)\n");
+		pr_info("MYRON_R23 stage=display_setup phase=return rc=%d\n", -EINVAL);
 		return -EINVAL;
 	}
 
@@ -2477,22 +2450,30 @@ static int _sde_kms_setup_displays(struct drm_device *dev,
 		encoder = NULL;
 
 		memset(&info, 0x0, sizeof(info));
+		pr_info("MYRON_R23 stage=wb_display_info phase=enter index=%d\n", i);
 		rc = sde_wb_get_info(NULL, &info, display);
+		pr_info("MYRON_R23 stage=wb_display_info phase=return index=%d rc=%d\n", i, rc);
 		if (rc) {
 			SDE_ERROR("wb get_info %d failed\n", i);
 			continue;
 		}
 
 		snprintf(cesta_client_name, sizeof(cesta_client_name), "wb%u", i);
+		pr_info("MYRON_R23 stage=wb_cesta phase=enter index=%d\n", i);
 		cesta_client = sde_cesta_create_client(DPUID(dev), cesta_client_name);
+		pr_info("MYRON_R23 stage=wb_cesta phase=return index=%d rc=%ld null=%d\n", i, IS_ERR(cesta_client) ? PTR_ERR(cesta_client) : 0L, !cesta_client);
 
+		pr_info("MYRON_R23 stage=wb_encoder phase=enter index=%d\n", i);
 		encoder = sde_encoder_init(dev, &info, cesta_client);
+		pr_info("MYRON_R23 stage=wb_encoder phase=return index=%d rc=%ld null=%d\n", i, IS_ERR(encoder) ? PTR_ERR(encoder) : 0L, !encoder);
 		if (IS_ERR_OR_NULL(encoder)) {
 			SDE_ERROR("encoder init failed for wb %d\n", i);
 			continue;
 		}
 
+		pr_info("MYRON_R23 stage=wb_bridge phase=enter index=%d\n", i);
 		rc = sde_wb_drm_init(display, encoder);
+		pr_info("MYRON_R23 stage=wb_bridge phase=return index=%d rc=%d\n", i, rc);
 		if (rc) {
 			SDE_ERROR("wb bridge %d init failed, %d\n", i, rc);
 			sde_encoder_destroy(encoder);
@@ -2502,6 +2483,7 @@ static int _sde_kms_setup_displays(struct drm_device *dev,
 		connector_poll = (info.capabilities & MSM_DISPLAY_CAP_HOT_PLUG) ?
 			DRM_CONNECTOR_POLL_HPD : 0;
 
+		pr_info("MYRON_R23 stage=wb_connector phase=enter index=%d\n", i);
 		connector = sde_connector_init(dev,
 				encoder,
 				0,
@@ -2509,6 +2491,7 @@ static int _sde_kms_setup_displays(struct drm_device *dev,
 				&wb_ops,
 				connector_poll,
 				DRM_MODE_CONNECTOR_VIRTUAL, false);
+		pr_info("MYRON_R23 stage=wb_connector phase=return index=%d rc=%ld null=%d\n", i, IS_ERR(connector) ? PTR_ERR(connector) : 0L, !connector);
 		if (!IS_ERR_OR_NULL(connector)) {
 			priv->encoders[priv->num_encoders++] = encoder;
 			priv->connectors[priv->num_connectors++] = connector;
@@ -2526,23 +2509,31 @@ static int _sde_kms_setup_displays(struct drm_device *dev,
 		encoder = NULL;
 
 		memset(&info, 0x0, sizeof(info));
+		pr_info("MYRON_R23 stage=dsi_display_info phase=enter index=%d\n", i);
 		rc = dsi_display_get_info(NULL, &info, display);
+		pr_info("MYRON_R23 stage=dsi_display_info phase=return index=%d rc=%d\n", i, rc);
 		if (rc) {
 			SDE_ERROR("dsi get_info %d failed\n", i);
 			continue;
 		}
 		snprintf(cesta_client_name, sizeof(cesta_client_name), "dsi%u", i);
+		pr_info("MYRON_R23 stage=dsi_cesta phase=enter index=%d\n", i);
 		cesta_client = sde_cesta_create_client(DPUID(dev), cesta_client_name);
+		pr_info("MYRON_R23 stage=dsi_cesta phase=return index=%d rc=%ld null=%d\n", i, IS_ERR(cesta_client) ? PTR_ERR(cesta_client) : 0L, !cesta_client);
 
+		pr_info("MYRON_R23 stage=dsi_encoder phase=enter index=%d\n", i);
 		encoder = sde_encoder_init(dev, &info, cesta_client);
+		pr_info("MYRON_R23 stage=dsi_encoder phase=return index=%d rc=%ld null=%d\n", i, IS_ERR(encoder) ? PTR_ERR(encoder) : 0L, !encoder);
 		if (IS_ERR_OR_NULL(encoder)) {
 			SDE_ERROR("encoder init failed for dsi %d\n", i);
 			continue;
 		}
 
 		/* avoid passing cesta client to DSI bridge if AOSS VCD is not supported by cesta */
+		pr_info("MYRON_R23 stage=dsi_bridge phase=enter index=%d\n", i);
 		rc = dsi_display_drm_bridge_init(display, encoder,
 				sde_cesta_is_aoss_supported(DPUID(dev)) ? cesta_client : NULL);
+		pr_info("MYRON_R23 stage=dsi_bridge phase=return index=%d rc=%d\n", i, rc);
 		if (rc) {
 			SDE_ERROR("dsi bridge %d init failed, %d\n", i, rc);
 			sde_encoder_destroy(encoder);
@@ -2552,6 +2543,7 @@ static int _sde_kms_setup_displays(struct drm_device *dev,
 		connector_poll = (info.capabilities & MSM_DISPLAY_CAP_HOT_PLUG) ?
 			DRM_CONNECTOR_POLL_HPD : 0;
 
+		pr_info("MYRON_R23 stage=dsi_connector phase=enter index=%d\n", i);
 		connector = sde_connector_init(dev,
 					encoder,
 					dsi_display_get_drm_panel(display),
@@ -2559,6 +2551,7 @@ static int _sde_kms_setup_displays(struct drm_device *dev,
 					&dsi_ops,
 					connector_poll,
 					DRM_MODE_CONNECTOR_DSI, false);
+		pr_info("MYRON_R23 stage=dsi_connector phase=return index=%d rc=%ld null=%d\n", i, IS_ERR(connector) ? PTR_ERR(connector) : 0L, !connector);
 		if (!IS_ERR_OR_NULL(connector)) {
 			priv->encoders[priv->num_encoders++] = encoder;
 			priv->connectors[priv->num_connectors++] = connector;
@@ -2569,8 +2562,10 @@ static int _sde_kms_setup_displays(struct drm_device *dev,
 			continue;
 		}
 
+		pr_info("MYRON_R23 stage=dsi_ext_bridge phase=enter index=%d\n", i);
 		rc = dsi_display_drm_ext_bridge_init(display,
 					encoder, connector);
+		pr_info("MYRON_R23 stage=dsi_ext_bridge phase=return index=%d rc=%d\n", i, rc);
 		if (rc) {
 			SDE_ERROR("dsi %d ext bridge init failed\n", rc);
 			dsi_display_drm_bridge_deinit(display);
@@ -2611,32 +2606,43 @@ static int _sde_kms_setup_displays(struct drm_device *dev,
 		display = sde_kms->dp_displays[i];
 		encoder = NULL;
 		memset(&info, 0x0, sizeof(info));
+		pr_info("MYRON_R23 stage=dp_display_info phase=enter index=%d\n", i);
 		rc = dp_connector_get_info(NULL, &info, display);
+		pr_info("MYRON_R23 stage=dp_display_info phase=return index=%d rc=%d\n", i, rc);
 		if (rc) {
 			SDE_ERROR("dp get_info %d failed\n", i);
 			continue;
 		}
+		pr_info("MYRON_R23 stage=dp_interface_info phase=enter index=%d\n", i);
 		rc = dp_display_get_info(display, &dp_info);
+		pr_info("MYRON_R23 stage=dp_interface_info phase=return index=%d rc=%d\n", i, rc);
 		if (rc) {
 			SDE_ERROR("failed to read dp info, %d\n", rc);
 			continue;
 		}
 		info.h_tile_instance[0] = dp_info.intf_idx[0];
 		snprintf(cesta_client_name, sizeof(cesta_client_name), "dp%u", i);
+		pr_info("MYRON_R23 stage=dp_cesta phase=enter index=%d\n", i);
 		cesta_client = sde_cesta_create_client(DPUID(dev), cesta_client_name);
+		pr_info("MYRON_R23 stage=dp_cesta phase=return index=%d rc=%ld null=%d\n", i, IS_ERR(cesta_client) ? PTR_ERR(cesta_client) : 0L, !cesta_client);
 		sst_cesta_client = cesta_client;
+		pr_info("MYRON_R23 stage=dp_encoder phase=enter index=%d\n", i);
 		encoder = sde_encoder_init(dev, &info, cesta_client);
+		pr_info("MYRON_R23 stage=dp_encoder phase=return index=%d rc=%ld null=%d\n", i, IS_ERR(encoder) ? PTR_ERR(encoder) : 0L, !encoder);
 		if (IS_ERR_OR_NULL(encoder)) {
 			SDE_ERROR("dp encoder init failed %d\n", i);
 			continue;
 		}
+		pr_info("MYRON_R23 stage=dp_bridge phase=enter index=%d\n", i);
 		rc = dp_drm_bridge_init(display, encoder,
 				max_dp_mixer_count, max_dp_dsc_count);
+		pr_info("MYRON_R23 stage=dp_bridge phase=return index=%d rc=%d\n", i, rc);
 		if (rc) {
 			SDE_ERROR("dp bridge %d init failed, %d\n", i, rc);
 			sde_encoder_destroy(encoder);
 			continue;
 		}
+		pr_info("MYRON_R23 stage=dp_connector phase=enter index=%d\n", i);
 		connector = sde_connector_init(dev,
 					encoder,
 					NULL,
@@ -2644,6 +2650,7 @@ static int _sde_kms_setup_displays(struct drm_device *dev,
 					&dp_ops,
 					DRM_CONNECTOR_POLL_HPD,
 					info.intf_type, false);
+		pr_info("MYRON_R23 stage=dp_connector phase=return index=%d rc=%ld null=%d\n", i, IS_ERR(connector) ? PTR_ERR(connector) : 0L, !connector);
 		if (!IS_ERR_OR_NULL(connector)) {
 			priv->encoders[priv->num_encoders++] = encoder;
 			priv->connectors[priv->num_connectors++] = connector;
@@ -2667,15 +2674,21 @@ static int _sde_kms_setup_displays(struct drm_device *dev,
 			} else {
 				snprintf(cesta_client_name, sizeof(cesta_client_name),
 						"dp%u.%u", i, idx);
+				pr_info("MYRON_R23 stage=dp_mst_cesta phase=enter index=%d\n", idx);
 				cesta_client = sde_cesta_create_client(DPUID(dev),
 						cesta_client_name);
+				pr_info("MYRON_R23 stage=dp_mst_cesta phase=return index=%d rc=%ld null=%d\n", idx, IS_ERR(cesta_client) ? PTR_ERR(cesta_client) : 0L, !cesta_client);
 			}
+			pr_info("MYRON_R23 stage=dp_mst_encoder phase=enter index=%d\n", idx);
 			encoder = sde_encoder_init(dev, &info, cesta_client);
+			pr_info("MYRON_R23 stage=dp_mst_encoder phase=return index=%d rc=%ld null=%d\n", idx, IS_ERR(encoder) ? PTR_ERR(encoder) : 0L, !encoder);
 			if (IS_ERR_OR_NULL(encoder)) {
 				SDE_ERROR("dp mst encoder init failed %d\n", i);
 				continue;
 			}
+			pr_info("MYRON_R23 stage=dp_mst_bridge phase=enter index=%d\n", idx);
 			rc = dp_mst_drm_bridge_init(display, encoder);
+			pr_info("MYRON_R23 stage=dp_mst_bridge phase=return index=%d rc=%d\n", idx, rc);
 			if (rc) {
 				SDE_ERROR("dp mst bridge %d init failed, %d\n",
 						i, rc);
@@ -2687,11 +2700,16 @@ static int _sde_kms_setup_displays(struct drm_device *dev,
 	}
 
 skip_dp:
+	pr_info("MYRON_R23 stage=hdmi_setup phase=enter\n");
 	setup_hdmi_displays(dev, priv, sde_kms, max_encoders,
 				max_dp_mixer_count, max_dp_dsc_count);
+	pr_info("MYRON_R23 stage=hdmi_setup phase=return\n");
 
+	pr_info("MYRON_R23 stage=lb_setup phase=enter\n");
 	setup_loopback_displays(dev, priv, sde_kms, max_encoders);
+	pr_info("MYRON_R23 stage=lb_setup phase=return\n");
 
+	pr_info("MYRON_R23 stage=display_setup phase=return rc=0\n");
 	return 0;
 }
 
@@ -2910,7 +2928,9 @@ static int _sde_kms_drm_obj_init(struct sde_kms *sde_kms)
 	priv = dev->dev_private;
 	catalog = sde_kms->catalog;
 
+	pr_info("MYRON_R23 stage=irq_domain phase=enter\n");
 	ret = sde_core_irq_domain_add(sde_kms);
+	pr_info("MYRON_R23 stage=irq_domain phase=return rc=%d\n", ret);
 	if (ret)
 		goto fail_irq;
 	/*
@@ -2925,6 +2945,7 @@ static int _sde_kms_drm_obj_init(struct sde_kms *sde_kms)
 			dummy_mixer_count++;
 
 	max_crtc_count = catalog->mixer_count - dummy_mixer_count;
+	pr_info("MYRON_R23 stage=object_counts phase=observed crtcs=%d primary=%d\n", max_crtc_count, primary_planes_idx);
 
 	/* Create the planes */
 	for (i = 0; i < catalog->sspp_count; i++) {
@@ -2936,8 +2957,10 @@ static int _sde_kms_drm_obj_init(struct sde_kms *sde_kms)
 		if (catalog->sspp[i].id == SSPP_NONE)
 			continue;
 
+		pr_info("MYRON_R23 stage=physical_plane phase=enter index=%d\n", i);
 		plane = sde_plane_init(dev, catalog->sspp[i].id, primary,
 				(1UL << max_crtc_count) - 1, 0);
+		pr_info("MYRON_R23 stage=physical_plane phase=return index=%d rc=%ld null=%d\n", i, IS_ERR(plane) ? PTR_ERR(plane) : 0L, !plane);
 		if (IS_ERR(plane)) {
 			SDE_ERROR("sde_plane_init failed\n");
 			ret = PTR_ERR(plane);
@@ -2952,6 +2975,7 @@ static int _sde_kms_drm_obj_init(struct sde_kms *sde_kms)
 			sde_is_custom_client()) {
 			int priority =
 				catalog->sspp[i].sblk->smart_dma_priority;
+			pr_info("MYRON_R23 stage=virtual_plane_slot phase=observed index=%d priority=%d\n", i, priority);
 			sspp_id[priority - 1] = catalog->sspp[i].id;
 			master_plane_id[priority - 1] = plane->base.id;
 		}
@@ -2961,8 +2985,10 @@ static int _sde_kms_drm_obj_init(struct sde_kms *sde_kms)
 	for (i = 0; i < catalog->sspp_count; i++) {
 		if (sspp_id[i] == SSPP_NONE)
 			continue;
+		pr_info("MYRON_R23 stage=virtual_plane phase=enter index=%d\n", i);
 		plane = sde_plane_init(dev, sspp_id[i], false,
 			(1UL << max_crtc_count) - 1, master_plane_id[i]);
+		pr_info("MYRON_R23 stage=virtual_plane phase=return index=%d rc=%ld null=%d\n", i, IS_ERR(plane) ? PTR_ERR(plane) : 0L, !plane);
 		if (IS_ERR(plane)) {
 			SDE_ERROR("sde_plane for virtual SSPP init failed\n");
 			ret = PTR_ERR(plane);
@@ -2972,10 +2998,13 @@ static int _sde_kms_drm_obj_init(struct sde_kms *sde_kms)
 	}
 
 	max_crtc_count = min(max_crtc_count, primary_planes_idx);
+	pr_info("MYRON_R23 stage=crtc_counts phase=observed crtcs=%d primary=%d\n", max_crtc_count, primary_planes_idx);
 
 	/* Create one CRTC per encoder */
 	for (i = 0; i < max_crtc_count; i++) {
+		pr_info("MYRON_R23 stage=crtc phase=enter index=%d\n", i);
 		crtc = sde_crtc_init(dev, primary_planes[i]);
+		pr_info("MYRON_R23 stage=crtc phase=return index=%d rc=%ld null=%d\n", i, IS_ERR(crtc) ? PTR_ERR(crtc) : 0L, !crtc);
 		if (IS_ERR(crtc)) {
 			ret = PTR_ERR(crtc);
 			goto fail;
@@ -2983,6 +3012,7 @@ static int _sde_kms_drm_obj_init(struct sde_kms *sde_kms)
 		priv->crtcs[priv->num_crtcs++] = crtc;
 	}
 
+	pr_info("MYRON_R23 stage=object_compatibility phase=enter\n");
 	if (sde_is_custom_client()) {
 		/* All CRTCs are compatible with all planes */
 		for (i = 0; i < priv->num_planes; i++)
@@ -2998,11 +3028,16 @@ static int _sde_kms_drm_obj_init(struct sde_kms *sde_kms)
 				sde_encoder_get_clones(priv->encoders[i]);
 	}
 
+	pr_info("MYRON_R23 stage=object_compatibility phase=return\n");
 	return 0;
 fail:
+	pr_info("MYRON_R23 stage=object_cleanup phase=enter rc=%d\n", ret);
 	_sde_kms_drm_obj_destroy(sde_kms);
+	pr_info("MYRON_R23 stage=object_cleanup phase=return rc=%d\n", ret);
 fail_irq:
+	pr_info("MYRON_R23 stage=irq_domain_cleanup phase=enter rc=%d\n", ret);
 	sde_core_irq_domain_fini(sde_kms);
+	pr_info("MYRON_R23 stage=irq_domain_cleanup phase=return rc=%d\n", ret);
 	return ret;
 }
 
@@ -6120,7 +6155,9 @@ static int _sde_kms_hw_init_rm(struct sde_kms *sde_kms, struct msm_drm_private *
 {
 	int i, rc = -EINVAL;
 
+	pr_info("MYRON_R21 stage=kms_rm phase=enter type=-1 id=-1 rc=0\n");
 	rc = sde_rm_init(&sde_kms->rm);
+	pr_info("MYRON_R21 stage=kms_rm phase=return type=-1 id=-1 rc=%d\n", rc);
 	if (rc) {
 		SDE_ERROR("rm init failed: %d\n", rc);
 		goto error;
@@ -6130,7 +6167,9 @@ static int _sde_kms_hw_init_rm(struct sde_kms *sde_kms, struct msm_drm_private *
 	if (IS_DISP_OP_HFI(priv->disp_op))
 		sde_rm_set_disp_op(&sde_kms->rm, priv->disp_op);
 
+	pr_info("MYRON_R21 stage=kms_intr phase=enter type=-1 id=-1 rc=0\n");
 	sde_kms->hw_intr = sde_hw_intr_init(sde_kms->mmio, sde_kms->catalog);
+	pr_info("MYRON_R21 stage=kms_intr phase=return type=-1 id=-1 rc=%ld null=%d\n", IS_ERR(sde_kms->hw_intr) ? PTR_ERR(sde_kms->hw_intr) : 0L, !sde_kms->hw_intr);
 	if (IS_ERR_OR_NULL(sde_kms->hw_intr)) {
 		rc = PTR_ERR(sde_kms->hw_intr);
 		SDE_ERROR("hw_intr init failed: %d\n", rc);
@@ -6148,9 +6187,12 @@ static int _sde_kms_hw_init_rm(struct sde_kms *sde_kms, struct msm_drm_private *
 		int ret = 0;
 		int display_count = sde_kms->splash_data.num_splash_displays;
 
-		if (IS_DISP_OP_HWIO(priv->disp_op))
+		if (IS_DISP_OP_HWIO(priv->disp_op)) {
+			pr_info("MYRON_R21 stage=kms_splash phase=enter type=-1 id=-1 rc=0 regions=%u displays=%d\n", sde_kms->splash_data.num_splash_regions, display_count);
 			ret = sde_rm_cont_splash_res_init(priv, &sde_kms->rm,
 					&sde_kms->splash_data, sde_kms->catalog);
+			pr_info("MYRON_R21 stage=kms_splash phase=return type=-1 id=-1 rc=%d\n", ret);
+		}
 
 		for (i = 0; i < display_count; i++) {
 			display = &sde_kms->splash_data.splash_display[i];
@@ -6267,15 +6309,19 @@ static int _sde_kms_hw_init_blocks(struct sde_kms *sde_kms,
 
 	sde_dbg_init_dbg_buses(sde_kms->core_rev);
 
+	pr_info("MYRON_R21 stage=kms_rm_stage phase=enter type=-1 id=-1 rc=0\n");
 	rc = _sde_kms_hw_init_rm(sde_kms, priv);
+	pr_info("MYRON_R21 stage=kms_rm_stage phase=return type=-1 id=-1 rc=%d\n", rc);
 	if (rc)
 		goto hw_intr_init_err;
 
 	for (i = 0; i < sde_kms->catalog->vbif_count; i++) {
 		u32 vbif_idx = sde_kms->catalog->vbif[i].id;
 
+		pr_info("MYRON_R21 stage=kms_vbif phase=enter type=-1 id=%u rc=0\n", vbif_idx);
 		sde_kms->hw_vbif[i] = sde_hw_vbif_init(vbif_idx,
 				sde_kms->vbif[vbif_idx], sde_kms->catalog);
+		pr_info("MYRON_R21 stage=kms_vbif phase=return type=-1 id=%u rc=%ld null=%d\n", vbif_idx, IS_ERR(sde_kms->hw_vbif[i]) ? PTR_ERR(sde_kms->hw_vbif[i]) : 0L, !sde_kms->hw_vbif[i]);
 		if (IS_ERR_OR_NULL(sde_kms->hw_vbif[vbif_idx])) {
 			rc = PTR_ERR(sde_kms->hw_vbif[vbif_idx]);
 			if (!sde_kms->hw_vbif[vbif_idx])
@@ -6288,8 +6334,10 @@ static int _sde_kms_hw_init_blocks(struct sde_kms *sde_kms,
 
 	sde_kms->hw_uidle = NULL;
 	if (sde_kms->catalog->uidle_cfg.base) {
+		pr_info("MYRON_R21 stage=kms_uidle phase=enter type=-1 id=%u rc=0\n", UIDLE);
 		sde_kms->hw_uidle = sde_hw_uidle_init(UIDLE, sde_kms->mmio,
 			sde_kms->mmio_len, sde_kms->catalog);
+		pr_info("MYRON_R21 stage=kms_uidle phase=return type=-1 id=%u rc=%ld null=%d\n", UIDLE, IS_ERR(sde_kms->hw_uidle) ? PTR_ERR(sde_kms->hw_uidle) : 0L, !sde_kms->hw_uidle);
 		if (IS_ERR_OR_NULL(sde_kms->hw_uidle)) {
 			rc = PTR_ERR(sde_kms->hw_uidle);
 			if (!sde_kms->hw_uidle)
@@ -6302,8 +6350,10 @@ static int _sde_kms_hw_init_blocks(struct sde_kms *sde_kms,
 	}
 
 	if (sde_kms->sid) {
+		pr_info("MYRON_R21 stage=kms_sid phase=enter type=-1 id=-1 rc=0\n");
 		sde_kms->hw_sid = sde_hw_sid_init(sde_kms->sid,
 				sde_kms->sid_len, sde_kms->catalog);
+		pr_info("MYRON_R21 stage=kms_sid phase=return type=-1 id=-1 rc=%ld null=%d\n", IS_ERR(sde_kms->hw_sid) ? PTR_ERR(sde_kms->hw_sid) : 0L, !sde_kms->hw_sid);
 		if (IS_ERR_OR_NULL(sde_kms->hw_sid)) {
 			rc = PTR_ERR(sde_kms->hw_sid);
 			SDE_ERROR("failed to init sid %d\n", rc);
@@ -6312,8 +6362,10 @@ static int _sde_kms_hw_init_blocks(struct sde_kms *sde_kms,
 		}
 	}
 
+	pr_info("MYRON_R21 stage=kms_perf phase=enter type=-1 id=-1 rc=0\n");
 	rc = sde_core_perf_init(&sde_kms->perf, dev, sde_kms->catalog,
 			&priv->phandle, "core_clk");
+	pr_info("MYRON_R21 stage=kms_perf phase=return type=-1 id=-1 rc=%d\n", rc);
 	if (rc) {
 		SDE_ERROR("failed to init perf %d\n", rc);
 		goto perf_err;
@@ -6321,8 +6373,10 @@ static int _sde_kms_hw_init_blocks(struct sde_kms *sde_kms,
 
 	sde_kms->hw_sw_fuse = NULL;
 	if (sde_kms->sw_fuse) {
+		pr_info("MYRON_R21 stage=kms_swfuse phase=enter type=-1 id=-1 rc=0\n");
 		sde_kms->hw_sw_fuse = sde_hw_sw_fuse_init(sde_kms->sw_fuse,
 				sde_kms->sw_fuse_len, sde_kms->catalog);
+		pr_info("MYRON_R21 stage=kms_swfuse phase=return type=-1 id=-1 rc=%ld null=%d\n", IS_ERR(sde_kms->hw_sw_fuse) ? PTR_ERR(sde_kms->hw_sw_fuse) : 0L, !sde_kms->hw_sw_fuse);
 		if (IS_ERR(sde_kms->hw_sw_fuse)) {
 			SDE_ERROR("failed to init sw_fuse %ld\n",
 					PTR_ERR(sde_kms->hw_sw_fuse));
@@ -6347,7 +6401,9 @@ static int _sde_kms_hw_init_blocks(struct sde_kms *sde_kms,
 	 * _sde_kms_drm_obj_init should create the DRM related objects
 	 * i.e. CRTCs, planes, encoders, connectors and so forth
 	 */
+	pr_info("MYRON_R21 stage=kms_objects phase=enter type=-1 id=-1 rc=0\n");
 	rc = _sde_kms_drm_obj_init(sde_kms);
+	pr_info("MYRON_R21 stage=kms_objects phase=return type=-1 id=-1 rc=%d\n", rc);
 	if (rc) {
 		SDE_ERROR("modeset init failed: %d\n", rc);
 		goto drm_obj_init_err;
@@ -6446,6 +6502,7 @@ static int sde_kms_hw_init(struct msm_kms *kms)
 	struct sde_cesta_perf_cfg perf_cfg = {0, };
 	int irq_num, rc = -EINVAL;
 
+	pr_info("MYRON_R21 stage=kms_hw_init phase=enter type=-1 id=-1 rc=0\n");
 	if (!kms) {
 		SDE_ERROR("invalid kms\n");
 		goto end;
@@ -6473,7 +6530,9 @@ static int sde_kms_hw_init(struct msm_kms *kms)
 	if (rc)
 		SDE_DEBUG("sde splash data fetch failed: %d\n", rc);
 
+	pr_info("MYRON_R21 stage=kms_blocks phase=enter type=-1 id=-1 rc=0\n");
 	rc = _sde_kms_hw_init_blocks(sde_kms, dev, priv);
+	pr_info("MYRON_R21 stage=kms_blocks phase=return type=-1 id=-1 rc=%d\n", rc);
 	if (rc)
 		goto error;
 
@@ -6526,14 +6585,19 @@ static int sde_kms_hw_init(struct msm_kms *kms)
 		rc = sde_kms_hfi_post_boot(sde_kms);
 		if (rc) {
 			SDE_ERROR("hfi post boot failed: %d\n", rc);
+			pr_info("MYRON_R21 stage=kms_hw_init phase=return type=-1 id=-1 rc=%d\n", rc);
 			return rc;
 		}
 	}
 
+	pr_info("MYRON_R21 stage=kms_hw_init phase=return type=-1 id=-1 rc=0\n");
 	return 0;
 error:
+	pr_info("MYRON_R21 stage=kms_cleanup phase=enter type=-1 id=-1 rc=%d\n", rc);
 	_sde_kms_hw_destroy(sde_kms, platformdev);
+	pr_info("MYRON_R21 stage=kms_cleanup phase=return type=-1 id=-1 rc=%d\n", rc);
 end:
+	pr_info("MYRON_R21 stage=kms_hw_init phase=return type=-1 id=-1 rc=%d\n", rc);
 	return rc;
 }
 

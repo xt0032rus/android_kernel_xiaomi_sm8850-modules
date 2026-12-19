@@ -17,18 +17,8 @@
 #include "msm_drv.h"
 #include "sde_encoder.h"
 
-#ifdef MI_DISPLAY_MODIFY
-#include <drm/mi_disp.h>
-
-#include "mi_disp_print.h"
-#include "mi_dsi_display.h"
-#include "mi_panel_id.h"
-#include "mi_sde_connector.h"
-#endif
-
-#ifdef CONFIG_VIS_DISPLAY
-#include "vis_display.h"
-#endif
+/* R27: private helper linked inside msm_drm only. */
+void myron_r27_log_window(const char *site);
 
 #define to_dsi_bridge(x)     container_of((x), struct dsi_bridge, base)
 #define to_dsi_state(x)      container_of((x), struct dsi_connector_state, base)
@@ -162,16 +152,6 @@ void dsi_convert_to_drm_mode(const struct dsi_display_mode *dsi_mode,
 	snprintf(drm_mode->name, DRM_DISPLAY_MODE_LEN, "%dx%dx%d%s",
 			drm_mode->hdisplay, drm_mode->vdisplay,
 			drm_mode_vrefresh(drm_mode), panel_caps);
-#ifdef MI_DISPLAY_MODIFY
-	if (dsi_mode->mi_timing.ddic_mode != DDIC_MODE_NORMAL) {
-		snprintf(drm_mode->name + strlen(drm_mode->name),
-				DRM_DISPLAY_MODE_LEN - strlen(drm_mode->name),
-				"@%dx%d%s",
-				dsi_mode->mi_timing.sf_refresh_rate,
-				dsi_mode->mi_timing.ddic_min_refresh_rate,
-				get_ddic_mode_name(dsi_mode->mi_timing.ddic_mode));
-	}
-#endif
 }
 
 static void dsi_convert_to_msm_mode(const struct dsi_display_mode *dsi_mode,
@@ -283,9 +263,6 @@ static void dsi_bridge_pre_enable(struct drm_bridge *bridge)
 	if (rc)
 		DSI_ERR("Continuous splash pipeline cleanup failed, rc=%d\n",
 									rc);
-#ifdef MI_DISPLAY_MODIFY
-	sde_connector_update_panel_dead(display->drm_conn, !display->panel->panel_initialized);
-#endif
 }
 
 static void dsi_bridge_enable(struct drm_bridge *bridge)
@@ -323,13 +300,6 @@ static void dsi_bridge_enable(struct drm_bridge *bridge)
 				true);
 		}
 	}
-#ifdef MI_DISPLAY_MODIFY
-	rc = mi_dsi_display_esd_irq_ctrl(c_bridge->display, true);
-	if (rc) {
-		DISP_ERROR("[%d] DSI display enable esd irq failed, rc=%d\n",
-				c_bridge->id, rc);
-	}
-#endif
 }
 
 static void dsi_bridge_disable(struct drm_bridge *bridge)
@@ -346,13 +316,6 @@ static void dsi_bridge_disable(struct drm_bridge *bridge)
 	display = c_bridge->display;
 
 	display->enabled = false;
-#ifdef MI_DISPLAY_MODIFY
-	rc = mi_dsi_display_esd_irq_ctrl(c_bridge->display, false);
-	if (rc) {
-		DISP_ERROR("[%d] DSI display disable esd irq failed, rc=%d\n",
-				c_bridge->id, rc);
-	}
-#endif
 
 	if (display->drm_conn) {
 		conn_state = to_sde_connector_state(display->drm_conn->state);
@@ -453,9 +416,6 @@ static void dsi_bridge_mode_set(struct drm_bridge *bridge,
 		DSI_ERR("invalid connector state\n");
 		return;
 	}
-#ifdef MI_DISPLAY_MODIFY
-	mi_sde_connector_state_get_mi_mode_info(&conn_state->base, &(c_bridge->dsi_mode.mi_timing));
-#endif
 
 	msm_parse_mode_priv_info(&conn_state->msm_mode,
 					&(c_bridge->dsi_mode));
@@ -619,9 +579,6 @@ static bool dsi_bridge_mode_fixup(struct drm_bridge *bridge,
 	dsi_mode.dsi_mode_flags = panel_dsi_mode->dsi_mode_flags;
 	dsi_mode.panel_mode_caps = panel_dsi_mode->panel_mode_caps;
 	dsi_mode.pixel_format_caps = panel_dsi_mode->pixel_format_caps;
-#ifdef MI_DISPLAY_MODIFY
-	memcpy(&dsi_mode.mi_timing, &panel_dsi_mode->mi_timing, sizeof(panel_dsi_mode->mi_timing));
-#endif
 	dsi_mode.timing.dsc_enabled = dsi_mode.priv_info->dsc_enabled;
 	dsi_mode.timing.dsc = &dsi_mode.priv_info->dsc;
 
@@ -822,10 +779,6 @@ int dsi_conn_get_mode_info(struct drm_connector *connector,
 
 	memcpy(mode_info->allowed_mode_switches, dsi_mode->priv_info->allowed_mode_switch,
 			sizeof(mode_info->allowed_mode_switches));
-#ifdef MI_DISPLAY_MODIFY
-	memcpy(&mode_info->mi_mode_info, &dsi_mode->mi_timing,
-				sizeof(dsi_mode->mi_timing));
-#endif
 
 	return 0;
 }
@@ -1343,13 +1296,18 @@ int dsi_connector_get_modes(struct drm_connector *connector, void *data,
 
 	memcpy(&edid, edid_buf, edid_size);
 
+	pr_info("MYRON_R25 stage=connector_mode_count phase=enter\n");
 	rc = dsi_display_get_mode_count(display, &count);
+	pr_info("MYRON_R25 stage=connector_mode_count phase=return rc=%d count=%u\n", rc, (unsigned int)count);
 	if (rc) {
 		DSI_ERR("failed to get num of modes, rc=%d\n", rc);
 		goto end;
 	}
 
+	pr_info("MYRON_R25 stage=connector_modes phase=enter count=%u\n", (unsigned int)count);
 	rc = dsi_display_get_modes(display, &modes);
+	pr_info("MYRON_R25 stage=connector_modes phase=return rc=%d count=%u\n", rc, (unsigned int)count);
+	myron_r27_log_window("connector_modes_return");
 	if (rc) {
 		DSI_ERR("failed to get modes, rc=%d\n", rc);
 		count = 0;
@@ -1360,8 +1318,15 @@ int dsi_connector_get_modes(struct drm_connector *connector, void *data,
 		struct drm_display_mode *m;
 
 		memset(&drm_mode, 0x0, sizeof(drm_mode));
+		pr_info("MYRON_R25 stage=drm_mode_convert phase=enter index=%d count=%u\n", i, (unsigned int)count);
+		myron_r27_log_window("drm_mode_convert_enter");
 		dsi_convert_to_drm_mode(&modes[i], &drm_mode);
+		pr_info("MYRON_R25 stage=drm_mode_convert phase=return index=%d h=%u v=%u clock=%d\n", i, (unsigned int)drm_mode.hdisplay, (unsigned int)drm_mode.vdisplay, drm_mode.clock);
+		myron_r27_log_window("drm_mode_convert_return");
+		pr_info("MYRON_R25 stage=drm_mode_duplicate phase=enter index=%d\n", i);
 		m = drm_mode_duplicate(connector->dev, &drm_mode);
+		pr_info("MYRON_R25 stage=drm_mode_duplicate phase=return index=%d null=%d\n", i, !m);
+		myron_r27_log_window("drm_mode_duplicate_return");
 		if (!m) {
 			DSI_ERR("failed to add mode %ux%u\n",
 			       drm_mode.hdisplay,
@@ -1380,10 +1345,15 @@ int dsi_connector_get_modes(struct drm_connector *connector, void *data,
 			/* set the first mode in device tree list as preferred */
 			m->type |= DRM_MODE_TYPE_PREFERRED;
 		}
+		pr_info("MYRON_R25 stage=drm_mode_add phase=enter index=%d\n", i);
 		drm_mode_probed_add(connector, m);
+		pr_info("MYRON_R25 stage=drm_mode_add phase=return index=%d\n", i);
+		myron_r27_log_window("drm_mode_add_return");
 	}
 
+	pr_info("MYRON_R25 stage=edid_name phase=enter\n");
 	rc = dsi_drm_update_edid_name(&edid, display->panel->name);
+	pr_info("MYRON_R25 stage=edid_name phase=return rc=%d\n", rc);
 	if (rc) {
 		count = 0;
 		goto end;
@@ -1394,7 +1364,9 @@ int dsi_connector_get_modes(struct drm_connector *connector, void *data,
 
 	dsi_drm_update_dtd(&edid, modes, count);
 	dsi_drm_update_checksum(&edid);
+	pr_info("MYRON_R25 stage=edid_property phase=enter\n");
 	rc =  drm_connector_update_edid_property(connector, &edid);
+	pr_info("MYRON_R25 stage=edid_property phase=return rc=%d\n", rc);
 	if (rc)
 		count = 0;
 	/*
@@ -1407,6 +1379,8 @@ int dsi_connector_get_modes(struct drm_connector *connector, void *data,
 	connector->display_info.height_mm = height_mm;
 end:
 	DSI_DEBUG("MODE COUNT =%d\n\n", count);
+	pr_info("MYRON_R25 stage=connector_get_modes phase=return count=%u\n", (unsigned int)count);
+	myron_r27_log_window("connector_get_modes_return");
 	return count;
 }
 
@@ -1431,14 +1405,18 @@ enum drm_mode_status dsi_conn_mode_valid(struct drm_connector *connector,
 	if (conn_state)
 		msm_parse_mode_priv_info(&conn_state->msm_mode, &dsi_mode);
 
+	pr_info("MYRON_R25 stage=valid_find_mode phase=enter h=%u v=%u clock=%d\n", (unsigned int)mode->hdisplay, (unsigned int)mode->vdisplay, mode->clock);
 	rc = dsi_display_find_mode(display, &dsi_mode, NULL, &full_dsi_mode);
+	pr_info("MYRON_R25 stage=valid_find_mode phase=return rc=%d\n", rc);
 	if (rc) {
 		DSI_ERR("could not find mode %s\n", mode->name);
 		return MODE_ERROR;
 	}
 
+	pr_info("MYRON_R25 stage=valid_validate_mode phase=enter\n");
 	rc = dsi_display_validate_mode(display, full_dsi_mode,
 			DSI_VALIDATE_FLAG_ALLOW_ADJUST);
+	pr_info("MYRON_R25 stage=valid_validate_mode phase=return rc=%d\n", rc);
 	if (rc) {
 		DSI_ERR("mode not supported, rc=%d\n", rc);
 		return MODE_BAD;
@@ -1600,12 +1578,6 @@ int dsi_conn_post_kickoff(struct drm_connector *connector,
 		display_for_each_ctrl(i, display)
 			dsi_ctrl_setup_avr(display->ctrl[i].ctrl, enable);
 	}
-
-#ifdef CONFIG_VIS_DISPLAY
-	if (is_mi_dev_support_nova()) {
-		mi_sde_connector_send_emv_queue_work(connector);
-	}
-#endif
 
 	return 0;
 }

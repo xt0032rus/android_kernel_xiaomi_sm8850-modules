@@ -48,6 +48,9 @@
 #include <drm/drm_drv.h>
 #include <drm/drm_auth.h>
 #include <drm/drm_probe_helper.h>
+#if IS_ENABLED(CONFIG_DRM_CLIENT_LOG) && !IS_ENABLED(CONFIG_DRM_FBDEV_EMULATION)
+#include <drm/clients/drm_client_setup.h>
+#endif
 #include <linux/version.h>
 #include <linux/pm_wakeup.h>
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 15, 0))
@@ -1138,6 +1141,9 @@ static int msm_drm_component_init(struct device *dev)
 	}
 
 	drm_kms_helper_poll_init(ddev);
+#if IS_ENABLED(CONFIG_DRM_CLIENT_LOG) && !IS_ENABLED(CONFIG_DRM_FBDEV_EMULATION)
+	drm_client_setup(ddev, NULL);
+#endif
 
 	return 0;
 

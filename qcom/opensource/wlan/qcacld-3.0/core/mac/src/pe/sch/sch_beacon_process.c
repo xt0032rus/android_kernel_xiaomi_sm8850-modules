@@ -1135,6 +1135,16 @@ sch_beacon_edca_process(struct mac_context *mac, tSirMacEdcaParamSetIE *edca,
 
 	follow_ap_edca = mlme_get_follow_ap_edca_flag(session->vdev);
 
+	/* Myron: keep the AP's contention parameters on 2.4 GHz STA links. */
+	if (session->opmode == QDF_STA_MODE &&
+	    wlan_reg_is_24ghz_ch_freq(session->curr_op_freq)) {
+		follow_ap_edca = true;
+		pe_info_rl("R81 AP EDCA vdev %d freq %d BE cwmin %d cwmax %d aifs %d",
+			   session->vdev_id, session->curr_op_freq,
+			   edca->acbe.cw.min, edca->acbe.cw.max,
+			   edca->acbe.aci.aifsn);
+	}
+
 	session->gLimEdcaParamSetCount = edca->qosInfo.count;
 	session->gLimEdcaParams[QCA_WLAN_AC_BE] = edca->acbe;
 	session->gLimEdcaParams[QCA_WLAN_AC_BK] = edca->acbk;

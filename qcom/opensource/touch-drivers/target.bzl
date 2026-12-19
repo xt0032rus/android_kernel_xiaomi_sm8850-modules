@@ -194,26 +194,20 @@ def define_canoe(t,v):
             "atmel_mxt_ts",
             "dummy_ts",
             "focaltech_fts",
-            "focaltech_touch_3683",
             "goodix_ts",
             "st_fts",
-            "qts",
-            "xiaomi_touch",
+            "qts"
         ],
         config_options = [
             "TOUCH_DLKM_ENABLE",
             "CONFIG_ARCH_CANOE",
             "CONFIG_TOUCH_FOCALTECH",
-            "CONFIG_TOUCHSCREEN_FOCALTECH_TOUCH_3683",
             "CONFIG_MSM_TOUCH",
             "CONFIG_TOUCHSCREEN_GOODIX_BRL",
             "CONFIG_TOUCHSCREEN_ATMEL_MXT",
             "CONFIG_TOUCHSCREEN_ST",
             "CONFIG_QTS_ENABLE",
-            "CONFIG_TOUCHSCREEN_DUMMY",
-            "CONFIG_TOUCHSCREEN_XIAOMITOUCH",
-            "TOUCH_THP_SUPPORT",
-            "TOUCH_FOD_SUPPORT",
+            "CONFIG_TOUCHSCREEN_DUMMY"
         ],
 )
 

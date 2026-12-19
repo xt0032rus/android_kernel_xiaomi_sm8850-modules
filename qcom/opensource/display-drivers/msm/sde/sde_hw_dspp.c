@@ -658,9 +658,12 @@ struct sde_hw_blk_reg_map *sde_hw_dspp_init(enum sde_dspp idx,
 	/* Assign ops */
 	c->idx = idx;
 	c->cap = cfg;
+	pr_info("MYRON_R21 stage=dspp_ops phase=enter type=%d id=%u rc=0 features=%lx\n", SDE_HW_BLK_DSPP, idx, c->cap->features);
 	_init_dspp_ops();
 	_setup_dspp_ops(c, c->cap->features);
+	pr_info("MYRON_R21 stage=dspp_ops phase=return type=%d id=%u rc=0\n", SDE_HW_BLK_DSPP, idx);
 
+	pr_info("MYRON_R21 stage=dspp_ranges phase=enter type=%d id=%u rc=0\n", SDE_HW_BLK_DSPP, idx);
 	sde_dbg_reg_register_dump_range(SDE_DBG_NAME, cfg->name,
 			c->hw.blk_off + DSPP_VALID_START_OFF,
 			c->hw.blk_off + c->hw.length, c->hw.xin_id);
@@ -730,6 +733,7 @@ struct sde_hw_blk_reg_map *sde_hw_dspp_init(enum sde_dspp idx,
 		}
 	}
 
+	pr_info("MYRON_R21 stage=dspp_ranges phase=return type=%d id=%u rc=0\n", SDE_HW_BLK_DSPP, idx);
 	return &c->hw;
 }
 

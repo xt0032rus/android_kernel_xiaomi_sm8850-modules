@@ -124,30 +124,8 @@ ddk_headers(
 )
 
 ddk_headers(
-    name = "xiaomi_touch_headers",
-    hdrs = glob([
-            "xiaomi/*.h"
-        ]
-    ),
-    includes = ["xiaomi"]
-)
-
-ddk_headers(
-    name = "focaltech_touch_3683_headers",
-    hdrs = glob([
-            "focaltech_touch_3683/*.h",
-            "focaltech_touch_3683/focaltech_flash/*.h",
-            "focaltech_touch_3683/focaltech_test/*.h",
-            "focaltech_touch_3683/focaltech_test/supported_ic/*.h",
-            "focaltech_touch_3683/include/**/*.i",
-        ]
-    ),
-    includes = ["focaltech_touch_3683"]
-)
-
-ddk_headers(
     name = "touch_drivers_headers",
-    hdrs = [":st_ts_headers", ":qts_headers", ":goodix_ts_headers", ":goodix_ts2_headers", ":nt36xxx_headers", ":focaltech_headers", ":synaptics_tcm_headers", ":synaptics_tcm2_headers", ":pt_headers", ":raydium_headers", ":config_headers", ":glink_interface_ts_headers", ":gt9xx_headers", ":uapi_headers", ":xiaomi_touch_headers", ":focaltech_touch_3683_headers"]
+    hdrs = [":st_ts_headers", ":qts_headers", ":goodix_ts_headers", ":goodix_ts2_headers", ":nt36xxx_headers", ":focaltech_headers", ":synaptics_tcm_headers", ":synaptics_tcm2_headers", ":pt_headers", ":raydium_headers", ":config_headers", ":glink_interface_ts_headers", ":gt9xx_headers", ":uapi_headers"]
 )
 
 load(":target.bzl", "define_touch_target")

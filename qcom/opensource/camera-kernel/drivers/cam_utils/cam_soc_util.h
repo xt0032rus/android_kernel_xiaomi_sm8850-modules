@@ -199,6 +199,19 @@ struct cam_soc_pinctrl_info {
 };
 
 /**
+ * struct cam_soc_gpio:   hold the gpio configuration details
+ *
+ * @gpio:            gpio pin number object
+ * @flags:           gpio configuration flags
+ * @label:           label for gpio
+ **/
+struct cam_soc_gpio {
+	unsigned int gpio;
+	unsigned long flags;
+	const char *label;
+};
+
+/**
  * struct cam_soc_gpio_data:   Information about the gpio pins
  *
  * @cam_gpio_common_tbl:       It is list of al the gpios present in gpios node
@@ -209,9 +222,9 @@ struct cam_soc_pinctrl_info {
  * @gpio_for_vmrm_purpose:     It is just for vmrm purpose, does not has valid gpio request table
  **/
 struct cam_soc_gpio_data {
-	struct gpio *cam_gpio_common_tbl;
+	struct cam_soc_gpio *cam_gpio_common_tbl;
 	uint8_t cam_gpio_common_tbl_size;
-	struct gpio *cam_gpio_req_tbl;
+	struct cam_soc_gpio *cam_gpio_req_tbl;
 	uint8_t cam_gpio_req_tbl_size;
 	bool gpio_for_vmrm_purpose;
 };
@@ -235,6 +248,7 @@ struct cam_soc_gpio_data {
  * @compatible:             Compatible string associated with the device
  * @num_mem_block:          Number of entry in the "reg-names"
  * @mem_block_name:         Array of the reg block name
+ * @mem_block_rw_prop:      Array of the reg block property
  * @mem_block_cam_base:     Array of offset of this register space compared
  *                          to ENTIRE Camera register space
  * @mem_block:              Associated resource structs
@@ -319,6 +333,7 @@ struct cam_hw_soc_info {
 
 	uint32_t                        num_mem_block;
 	const char                     *mem_block_name[CAM_SOC_MAX_BLOCK];
+	bool                            mem_block_rw_prop[CAM_SOC_MAX_BLOCK];
 	uint32_t                        mem_block_cam_base[CAM_SOC_MAX_BLOCK];
 	struct resource                *mem_block[CAM_SOC_MAX_BLOCK];
 	struct cam_soc_reg_map          reg_map[CAM_SOC_MAX_BASE];
@@ -727,6 +742,17 @@ int cam_soc_util_clk_disable(struct cam_hw_soc_info *soc_info, int cesta_client_
 	bool optional_clk, int32_t clk_idx);
 
 /**
+ * cam_soc_util_dump_clk()
+ *
+ * @brief:              Dumps all the clocks of the caller hw, using
+ *                      clock api.
+ *
+ * @soc_info:           Device soc information
+ * @return:             Success or failure
+ */
+int cam_soc_util_dump_clk(struct cam_hw_soc_info *soc_info);
+
+/**
  * cam_soc_util_irq_enable()
  *
  * @brief:              Enable IRQ in SOC
@@ -749,36 +775,6 @@ int cam_soc_util_irq_enable(struct cam_hw_soc_info *soc_info);
 int cam_soc_util_irq_disable(struct cam_hw_soc_info *soc_info);
 
 /**
- * cam_soc_util_get_regulator_enable()
- *
- * @brief:              Enable single regulator
- *
- * @rgltr               Regulator that needs to be turned ON
- * @return:             Success or failure
- */
-int cam_soc_util_get_regulator_enable(struct regulator *rgltr, const char *name);
-
-
-/**
- * cam_soc_util_regulator_set_voltage()
- *
- * @brief:              Enable single regulator
- *
- * @rgltr               Regulator that needs to be turned ON
- * @rgltr_name          Associated Regulator name
- * @rgltr_min_volt:     Requested minimum volatage
- * @rgltr_max_volt:     Requested maximum volatage
- * @rgltr_op_mode:      Requested Load
- * @rgltr_delay:        Requested delay needed aaftre enabling regulator
- *
- * @return:             Success or failure
- */
-int cam_soc_util_regulator_set_voltage(struct regulator *rgltr,
-	const char *rgltr_name,
-	uint32_t rgltr_min_volt, uint32_t rgltr_max_volt,
-	uint32_t rgltr_op_mode, uint32_t rgltr_delay);
-
-/**
  * cam_soc_util_regulator_enable()
  *
  * @brief:              Enable single regulator
@@ -796,38 +792,6 @@ int cam_soc_util_regulator_enable(struct regulator *rgltr,
 	const char *rgltr_name,
 	uint32_t rgltr_min_volt, uint32_t rgltr_max_volt,
 	uint32_t rgltr_op_mode, uint32_t rgltr_delay);
-
-
-/**
- * cam_soc_util_regulator_get_voltage()
- *
- * @brief:              Get voltage of a single regulator
- *
- * @regulator:          Regulator to get voltage from
- * @name:               Regulator name (for logging)
- *
- * @return:             Positive value: voltage in microvolts (uV)
- *                      0xffffffff:     bypass is enabled
- */
-int cam_soc_util_regulator_get_voltage(struct regulator *regulator,
-	const char *name);
-
-/**
- * cam_soc_util_regulator_is_supported_voltage()
- *
- * @brief:              check if a voltage range can be supported
- *
- * @soc_info:           soc infomation
- * @min_uV:             Minimum required voltage in uV
- * @max_uV:             Maximum required voltage in uV
- * @rgltr_ind:          Regulator index
- *
- * @Return:             1 if the voltage range is supported, 0 if not, or a negative error
- *                      number if @regulator's voltage can't be changed and voltage readback
- *                      failed.
- */
-int cam_soc_util_regulator_is_supported_voltage(struct cam_hw_soc_info *soc_info,
-	int32_t min_uV, int32_t max_uV, int32_t rgltr_ind);
 
 /**
  * cam_soc_util_regulator_enable()

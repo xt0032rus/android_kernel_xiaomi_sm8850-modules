@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2025 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/module.h>
@@ -11,28 +11,17 @@
 #include "cam_req_mgr_interface.h"
 #include "cam_req_mgr_util.h"
 #include "cam_req_mgr_core.h"
-#include "cam_req_mgr_workq.h"
 #include "cam_req_mgr_debug.h"
 #include "cam_trace.h"
 #include "cam_debug_util.h"
 #include "cam_req_mgr_dev.h"
-#include "cam_req_mgr_debug.h"
 #include "cam_common_util.h"
 #include "cam_mem_mgr.h"
 #include "cam_mem_mgr_api.h"
 #include "cam_cpas_api.h"
-#include "cam_dump_util.h"
-
-/*xiaomi added detect framerate begin*/
-int         debug_tool_init_count = 0;
-static uint debug_tool = 1;
-module_param(debug_tool, uint, 0644);
-/*xiaomi added detect framerate end*/
 
 static struct cam_req_mgr_core_device *g_crm_core_dev;
 static struct cam_req_mgr_core_link g_links[MAXIMUM_LINKS_CAPACITY];
-
-static int check_concurrency = 0;
 
 static void __cam_req_mgr_reset_apply_data(struct cam_req_mgr_core_link *link)
 {
@@ -69,7 +58,7 @@ void cam_req_mgr_core_link_reset(struct cam_req_mgr_core_link *link)
 	link->num_devs = 0;
 	link->max_delay = CAM_PIPELINE_DELAY_0;
 	link->min_delay = CAM_PIPELINE_DELAY_2;
-	link->workq = NULL;
+	link->worker_ctx = NULL;
 	link->pd_mask = 0;
 	link->l_dev = NULL;
 	link->req.in_q = NULL;
@@ -98,7 +87,7 @@ void cam_req_mgr_core_link_reset(struct cam_req_mgr_core_link *link)
 	link->skip_init_frame = false;
 	link->num_sync_links = 0;
 	link->last_sof_trigger_jiffies = 0;
-	link->wq_congestion = false;
+	link->work_congestion = false;
 	link->try_for_internal_recovery = false;
 	link->is_sending_req = false;
 	link->resume_sync_curr_mask = 0;
@@ -134,22 +123,35 @@ void cam_req_mgr_handle_core_shutdown(void)
 	}
 }
 
-static int __cam_req_mgr_setup_payload(struct cam_req_mgr_core_workq *workq)
+static int __cam_req_mgr_setup_payload(struct cam_req_mgr_core_link *link)
 {
-	int32_t                  i = 0;
-	int                      rc = 0;
-	struct crm_task_payload *task_data = NULL;
+	int                                 rc = 0, i;
+	struct crm_task_payload            *task_data;
+	struct cam_worker_wrapper_mini_dump worker_dump_info = {0};
 
-	task_data = CAM_MEM_ZALLOC_ARRAY(
-		workq->task.num_task, sizeof(*task_data),
-		GFP_KERNEL);
-	if (!task_data) {
-		rc = -ENOMEM;
-	} else {
-		for (i = 0; i < workq->task.num_task; i++)
-			workq->task.pool[i].payload = &task_data[i];
+	if (!link || !link->worker_ctx) {
+		CAM_ERR(CAM_CRM, "Setup payload failed since NULL worker.");
+		return -EINVAL;
 	}
 
+	cam_worker_wrapper_dump_info_cb(link->worker_ctx, &worker_dump_info);
+	task_data = CAM_MEM_ZALLOC_ARRAY(
+		worker_dump_info.task.num_task, sizeof(*task_data), GFP_KERNEL);
+	if (!task_data) {
+		CAM_ERR(CAM_CRM, "No valid mem for task data");
+		return -ENOMEM;
+	}
+
+	for (i = 0; i < worker_dump_info.task.num_task; i++) {
+		rc = cam_worker_wrapper_payload_bind(link->worker_ctx, &task_data[i], i);
+		if (rc) {
+			CAM_ERR(CAM_CRM, "Failed to bind payload for task %d", i);
+			CAM_MEM_FREE(task_data);
+			return rc;
+		}
+	}
+
+	link->task_data = task_data;
 	return rc;
 }
 
@@ -296,9 +298,9 @@ static void __cam_req_mgr_find_dev_name(
 		if (dev->dev_info.p_delay == pd) {
 			if (masked_val & BIT(dev->dev_bit))
 				continue;
-			if (link->wq_congestion)
+			if (link->work_congestion)
 				CAM_INFO_RATE_LIMIT(CAM_CRM,
-					"WQ congestion, Skip Frame: req: %lld not ready on link: 0x%x for pd: %d dev: %s open_req count: %u",
+					"WORKER congestion, Skip Frame: req: %lld not ready on link: 0x%x for pd: %d dev: %s open_req count: %u",
 					req_id, link->link_hdl, pd,
 					dev->dev_info.name, link->open_req_cnt);
 			else
@@ -1035,7 +1037,7 @@ static void __cam_req_mgr_validate_crm_wd_timer(
 	struct cam_req_mgr_core_link *link)
 {
 	int idx = 0;
-	int next_frame_timeout, current_frame_timeout, applied_frame_timeout, max_frame_timeout;
+	int next_frame_timeout, current_frame_timeout, max_frame_timeout;
 	int64_t current_req_id, next_req_id;
 	struct cam_req_mgr_req_queue *in_q = link->req.in_q;
 
@@ -1045,12 +1047,6 @@ static void __cam_req_mgr_validate_crm_wd_timer(
 		link->skip_init_frame = false;
 		return;
 	}
-
-	applied_frame_timeout = in_q->slot[in_q->rd_idx].additional_timeout;
-	CAM_DBG(CAM_CRM,
-		"rd_idx: %d applied_req_id, applied_frame_timeout: %d ms",
-		in_q->rd_idx, in_q->slot[in_q->rd_idx].req_id,
-		applied_frame_timeout);
 
 	idx = in_q->rd_idx;
 	cam_common_dec_idx(
@@ -1096,9 +1092,6 @@ static void __cam_req_mgr_validate_crm_wd_timer(
 
 	max_frame_timeout = (current_frame_timeout > next_frame_timeout) ?
 		current_frame_timeout : next_frame_timeout;
-
-	max_frame_timeout = (applied_frame_timeout > max_frame_timeout) ?
-		applied_frame_timeout : max_frame_timeout;
 
 	spin_lock_bh(&link->link_state_spin_lock);
 	if (link->watchdog) {
@@ -1190,8 +1183,7 @@ static int __cam_req_mgr_move_to_next_req_slot(
 	 * and performance issue, we need to reset it when we
 	 * want to move to this slot.
 	 */
-	if ((slot->status == CRM_SLOT_STATUS_REQ_APPLIED) ||
-	    (slot->status == CRM_SLOT_STATUS_REQ_DONE)) {
+	if (slot->status == CRM_SLOT_STATUS_REQ_APPLIED) {
 		CAM_WARN(CAM_CRM,
 			"slot [idx: %d req: %lld last_applied_idx: %d] was not reset, reset it now",
 			idx, in_q->slot[idx].req_id, in_q->last_applied_idx);
@@ -1247,12 +1239,9 @@ static int __cam_req_mgr_move_to_next_req_slot(
  */
 static int __cam_req_mgr_send_req(struct cam_req_mgr_core_link *link,
 	struct cam_req_mgr_req_queue *in_q, uint32_t trigger,
-//xiaomi add
-	int64_t frame_id,
-//xiaomi add end
 	struct cam_req_mgr_connected_device **failed_dev)
 {
-	int                                  rc = 0, pd, i, j, k, idx;
+	int                                  rc = 0, pd, i, j, idx;
 	bool                                 found = false;
 	int64_t                              req_applied_to_min_pd = -1;
 	struct cam_req_mgr_connected_device *dev = NULL, *tmp_dev;
@@ -1264,24 +1253,10 @@ static int __cam_req_mgr_send_req(struct cam_req_mgr_core_link *link,
 	struct cam_req_mgr_apply             *prev_apply_data = NULL;
 	struct cam_req_mgr_state_monitor     state;
 	bool                                 frame_duration_changing = false;
-	struct cam_req_mgr_core_session     *session;
-	struct cam_req_mgr_core_link        *sync_link;
-	int                                  slot_idx, sync_slot_idx;
-	struct cam_req_mgr_slot             *sync_slot = NULL;
-
-	session = (struct cam_req_mgr_core_session *)link->parent;
-	if (!session) {
-		CAM_WARN(CAM_CRM, "session ptr NULL %x", link->link_hdl);
-		return -EINVAL;
-	}
 
 	apply_req.link_hdl = link->link_hdl;
 	apply_req.report_if_bubble = 0;
 	apply_req.re_apply = false;
-//xiaomi add
-	apply_req.frame_id = frame_id;
-//xiaomi add end
-
 	if (link->retry_cnt > 0) {
 		if (g_crm_core_dev->recovery_on_apply_fail)
 			apply_req.re_apply = true;
@@ -1303,86 +1278,6 @@ static int __cam_req_mgr_send_req(struct cam_req_mgr_core_link *link,
 	req_slot = &in_q->slot[in_q->rd_idx];
 	apply_data = link->req.apply_data;
 	prev_apply_data = link->req.prev_apply_data;
-
-	CAM_DBG(CAM_CRM, "begin checking concurrent for req : %lld", apply_data[CAM_PIPELINE_DELAY_1].req_id);
-	if ((apply_data[CAM_PIPELINE_DELAY_1].req_id > 1) && check_concurrency) {
-		j = 0;
-		k = 0;
-		mutex_lock(&session->lock);
-		for (i = 0; i < MAXIMUM_LINKS_PER_SESSION; i++) {
-			sync_link = session->links[i];
-			CAM_DBG(CAM_CRM, "checking %d/%d sync_link:%p link:%p", i, MAXIMUM_LINKS_PER_SESSION, sync_link, link);
-			if (sync_link && sync_link != link) {
-				sync_slot_idx = __cam_req_mgr_find_slot_for_req(
-					sync_link->req.in_q,
-					apply_data[CAM_PIPELINE_DELAY_1].req_id);
-				CAM_DBG(CAM_CRM, "sync link:%x req:%lld slot_idx:%d",
-					sync_link->link_hdl, apply_data[CAM_PIPELINE_DELAY_1].req_id,
-					sync_slot_idx);
-				if (sync_slot_idx > 0)
-					j++;
-
-				/* Total sync link */
-				k++;
-			}
-		}
-
-		if (j >= 3)
-			CAM_WARN(CAM_CRM, "%d concurrent cameras have req#%lld",
-				j, apply_data[CAM_PIPELINE_DELAY_1].req_id);
-		else
-			CAM_DBG(CAM_CRM, "%d concurrent cameras have req#%lld",
-				j, apply_data[CAM_PIPELINE_DELAY_1].req_id);
-
-		slot_idx = __cam_req_mgr_find_slot_for_req(link->req.in_q,
-			apply_data[CAM_PIPELINE_DELAY_1].req_id - 1);
-
-		CAM_DBG(CAM_CRM, "link:%x slot_idx:%d prev has req:%s",
-			link->link_hdl, slot_idx, (slot_idx == -1) ? "NO" : "YES");
-
-		/* No previous req and there are more than one other links */
-		if ((slot_idx == -1) && (k > 1)) {
-			j = 0;
-			for (i = 0; i < MAXIMUM_LINKS_PER_SESSION; i++) {
-				sync_link = session->links[i];
-				if (sync_link && sync_link != link) {
-					sync_slot_idx = __cam_req_mgr_find_slot_for_req(
-						sync_link->req.in_q,
-						apply_data[CAM_PIPELINE_DELAY_1].req_id - 1);
-
-					CAM_DBG(CAM_CRM, "sync_link:%x find req:%lld sync_slot_idx:%d", sync_link->link_hdl,
-						apply_data[CAM_PIPELINE_DELAY_1].req_id - 1, sync_slot_idx);
-
-					if (sync_slot_idx >= 0) {
-						cam_common_inc_idx(&sync_slot_idx, 1, sync_link->req.in_q->num_slots);
-						sync_slot = &sync_link->req.in_q->slot[sync_slot_idx];
-
-						if (sync_slot->status != CRM_SLOT_STATUS_REQ_DONE) {
-							j++;
-							CAM_DBG(CAM_CRM,
-								"sync_link:%x slot:%x req:%lld hasn't done, status:%d",
-								sync_link->link_hdl, sync_slot->idx, sync_slot->req_id, sync_slot->status);
-						} else {
-							CAM_DBG(CAM_CRM, "sync_link:%x all previous req has done",
-								sync_link->link_hdl);
-						}
-					}
-				}
-			}
-
-			/* Check previous req count in sync link */
-			CAM_DBG(CAM_CRM, "link:%x sync prev_req:%lld hasn't done, count is %d", link->link_hdl,
-				apply_data[CAM_PIPELINE_DELAY_1].req_id - 1, j);
-			if (j >= 1) {
-				CAM_INFO(CAM_CRM, "link:%x drop current frame for req:%lld due to concurrency",
-					link->link_hdl, apply_data[CAM_PIPELINE_DELAY_1].req_id - 1);
-				mutex_unlock(&session->lock);
-				return -EAGAIN;
-			}
-		}
-
-		mutex_unlock(&session->lock);
-	}
 
 	for (i = 0; i < link->num_devs; i++) {
 		dev = &link->l_dev[i];
@@ -2098,11 +1993,11 @@ static int __cam_req_mgr_check_sync_req_is_ready(
 
 	slot_idx_diff = (sync_slot_idx - sync_rd_idx + sync_num_slots) %
 		sync_num_slots;
-	if ((sync_link->req.in_q->slot[sync_slot_idx].status <
+	if ((sync_link->req.in_q->slot[sync_slot_idx].status !=
 		CRM_SLOT_STATUS_REQ_APPLIED) &&
 		((slot_idx_diff > 1) ||
 		((slot_idx_diff == 1) &&
-		(sync_rd_slot->status <
+		(sync_rd_slot->status !=
 		CRM_SLOT_STATUS_REQ_APPLIED)))) {
 		CAM_DBG(CAM_CRM,
 			"Req: %lld [other link] not next req to be applied on link: %x",
@@ -2122,7 +2017,9 @@ static int __cam_req_mgr_check_sync_req_is_ready(
 		rc = __cam_req_mgr_check_link_is_ready(sync_link,
 			sync_slot_idx, true);
 		if (rc &&
-			(sync_link->req.in_q->slot[sync_slot_idx].status <
+			(sync_link->req.in_q->slot[sync_slot_idx].status !=
+				CRM_SLOT_STATUS_REQ_APPLIED) &&
+			(sync_link->req.in_q->slot[sync_slot_idx].status !=
 				CRM_SLOT_STATUS_REQ_READY)) {
 			CAM_DBG(CAM_CRM,
 				"Req: %lld not ready on link: %x, rc=%d",
@@ -2194,7 +2091,7 @@ static int __cam_req_mgr_check_sync_req_is_ready(
 				"sync link %x too quickly, skip next frame of sync link",
 				sync_link->link_hdl);
 			link->sync_link_sof_skip = true;
-		} else if ((sync_link->req.in_q->slot[sync_slot_idx].status <
+		} else if ((sync_link->req.in_q->slot[sync_slot_idx].status !=
 			CRM_SLOT_STATUS_REQ_APPLIED) && !sync_link->is_sending_req) {
 			CAM_DBG(CAM_CRM,
 				"link %x other not applied", link->link_hdl);
@@ -2330,7 +2227,7 @@ static int __cam_req_mgr_process_req(struct cam_req_mgr_core_link *link,
 	bool                                 is_applied = true;
 	int32_t                              num_sync_links;
 	uint32_t                             trigger = trigger_data->trigger;
-	uint64_t                             wq_sched_timeout = 0;
+	uint64_t                             work_sched_timeout = 0;
 	struct cam_req_mgr_slot             *slot = NULL;
 	struct cam_req_mgr_tbl_slot         *tbl_slot = NULL;
 	struct cam_req_mgr_req_queue        *in_q;
@@ -2350,7 +2247,7 @@ static int __cam_req_mgr_process_req(struct cam_req_mgr_core_link *link,
 	mutex_lock(&session->lock);
 	/*
 	 * During session destroy/unlink the link state is updated and session
-	 * mutex is released when flushing the workq. In case the wq is scheduled
+	 * mutex is released when flushing the worker. In case the work is scheduled
 	 * thereafter this API will then check the updated link state and exit
 	 */
 	spin_lock_bh(&link->link_state_spin_lock);
@@ -2388,8 +2285,7 @@ static int __cam_req_mgr_process_req(struct cam_req_mgr_core_link *link,
 		goto end;
 	}
 
-	if ((slot->status == CRM_SLOT_STATUS_REQ_APPLIED) ||
-	    (slot->status == CRM_SLOT_STATUS_REQ_DONE))
+	if (slot->status == CRM_SLOT_STATUS_REQ_APPLIED)
 		goto end;
 
 	if (trigger == CAM_TRIGGER_POINT_SOF) {
@@ -2409,17 +2305,17 @@ static int __cam_req_mgr_process_req(struct cam_req_mgr_core_link *link,
 		link->prev_sof_timestamp = link->sof_timestamp;
 		link->sof_timestamp = trigger_data->sof_timestamp_val;
 
-		/* Use half frame interval to detect the WQ congestion */
-		wq_sched_timeout = CAM_REQ_MGR_HALF_FRAME_DURATION(link->sof_timestamp -
+		/* Use half frame interval to detect the work congestion */
+		work_sched_timeout = CAM_REQ_MGR_HALF_FRAME_DURATION(link->sof_timestamp -
 			link->prev_sof_timestamp) / CAM_COMMON_NS_PER_MS;
 
-		/* Check for WQ congestion */
+		/* Check for work congestion */
 		if (jiffies_to_msecs(jiffies -
 			link->last_sof_trigger_jiffies) <
-			wq_sched_timeout)
-			link->wq_congestion = true;
+			work_sched_timeout)
+			link->work_congestion = true;
 		else
-			link->wq_congestion = false;
+			link->work_congestion = false;
 
 		/*
 		 * Only update the jiffies for SOF trigger,
@@ -2533,13 +2429,13 @@ static int __cam_req_mgr_process_req(struct cam_req_mgr_core_link *link,
 	}
 	mutex_unlock(&session->lock);
 
-	rc = __cam_req_mgr_send_req(link, link->req.in_q, trigger, trigger_data->frame_id, &dev);
+	rc = __cam_req_mgr_send_req(link, link->req.in_q, trigger, &dev);
 	if (rc < 0) {
 		/* Apply req failed retry at next sof */
 		slot->status = CRM_SLOT_STATUS_REQ_PENDING;
 		link->is_sending_req = false;
 
-		if (!link->wq_congestion && dev) {
+		if (!link->work_congestion && dev) {
 			if (rc != -EAGAIN)
 				link->retry_cnt++;
 
@@ -2576,7 +2472,7 @@ static int __cam_req_mgr_process_req(struct cam_req_mgr_core_link *link,
 			}
 		} else
 			CAM_WARN_RATE_LIMIT(CAM_CRM,
-				"workqueue congestion, last applied idx:%d rd idx:%d",
+				"WORKER congestion, last applied idx:%d rd idx:%d",
 				in_q->last_applied_idx,
 				in_q->rd_idx);
 	} else {
@@ -2897,9 +2793,10 @@ static void __cam_req_mgr_sof_freeze(struct timer_list *timer_data)
 {
 	struct cam_req_mgr_timer     *timer =
 		container_of(timer_data, struct cam_req_mgr_timer, sys_timer);
-	struct crm_workq_task               *task = NULL;
-	struct cam_req_mgr_core_link        *link = NULL;
-	struct crm_task_payload             *task_data;
+	struct cam_worker_wrapper_taskdata_args   task;
+	struct cam_req_mgr_core_link             *link;
+	struct crm_task_payload                  *task_data;
+	int                                       rc = 0;
 
 	if (!timer) {
 		CAM_ERR(CAM_CRM, "NULL timer");
@@ -2908,16 +2805,26 @@ static void __cam_req_mgr_sof_freeze(struct timer_list *timer_data)
 
 	link = (struct cam_req_mgr_core_link *)timer->parent;
 
-	task = cam_req_mgr_workq_get_task(link->workq);
-	if (!task) {
+	rc = cam_worker_wrapper_get(link->worker_ctx, &task);
+	if (rc) {
 		CAM_ERR(CAM_CRM, "No empty task");
 		return;
 	}
 
-	task_data = (struct crm_task_payload *)task->payload;
-	task_data->type = CRM_WORKQ_TASK_NOTIFY_FREEZE;
-	task->process_cb = &__cam_req_mgr_process_sof_freeze;
-	cam_req_mgr_workq_enqueue_task(task, link, CRM_TASK_PRIORITY_0);
+	task_data = (struct crm_task_payload *)cam_worker_wrapper_get_task_payload(
+		link->worker_ctx, &task);
+	if (!task_data) {
+		CAM_ERR(CAM_CRM, "get task payload failed.");
+		return;
+	}
+
+	task_data->type = CRM_WORKER_TASK_NOTIFY_FREEZE;
+
+	task.task_priority = WORKER_TASK_PRIORITY_0;
+	rc = cam_worker_wrapper_enqueue(link->worker_ctx, &task,
+		link, task_data, &__cam_req_mgr_process_sof_freeze);
+	if (rc)
+		CAM_ERR(CAM_CRM, "Enqueue worker failed.");
 }
 
 /**
@@ -3123,8 +3030,18 @@ error:
 static void __cam_req_mgr_free_link(struct cam_req_mgr_core_link *link)
 {
 	ptrdiff_t i;
+
+	/*
+	 * Acquire link->lock to synchronize with cam_req_mgr_cb_add_req()
+	 * and schedule_request paths that read link->parent; null both
+	 * pointers inside the lock so readers see a consistent state.
+	 */
+	mutex_lock(&link->lock);
 	CAM_MEM_FREE(link->req.in_q);
 	link->parent = NULL;
+	link->req.in_q = NULL;
+	mutex_unlock(&link->lock);
+
 	i = link - g_links;
 	CAM_DBG(CAM_CRM, "free link index %d", i);
 	cam_req_mgr_core_link_reset(link);
@@ -3178,7 +3095,7 @@ static void __cam_req_mgr_unreserve_link(
 	__cam_req_mgr_free_link(link);
 }
 
-/* Workqueue context processing section */
+/* Worker context processing section */
 
 static inline bool cam_req_mgr_check_for_functional_flush_caps(
 	uint32_t bit_location,
@@ -3313,7 +3230,7 @@ static int __cam_req_mgr_try_cancel_req(struct cam_req_mgr_core_link *link,
 /**
  * cam_req_mgr_process_flush_req()
  *
- * @brief: This runs in workque thread context. Call core funcs to check
+ * @brief: This runs in worker thread context. Call core funcs to check
  *         which requests need to be removed/cancelled.
  * @priv : link information.
  * @data : contains information about frame_id, link etc.
@@ -3370,7 +3287,7 @@ int cam_req_mgr_process_flush_req(void *priv, void *data)
 		break;
 	}
 
-	complete(&link->workq_comp);
+	complete(&link->worker_comp);
 	mutex_unlock(&link->req.lock);
 
 	return rc;
@@ -3379,7 +3296,7 @@ int cam_req_mgr_process_flush_req(void *priv, void *data)
 /**
  * cam_req_mgr_process_sched_req()
  *
- * @brief: This runs in workque thread context. Call core funcs to check
+ * @brief: This runs in worker thread context. Call core funcs to check
  *         which peding requests can be processed.
  * @priv : link information.
  * @data : contains information about frame_id, link etc.
@@ -3393,10 +3310,6 @@ int cam_req_mgr_process_sched_req(void *priv, void *data)
 	struct cam_req_mgr_core_link        *link = NULL;
 	struct cam_req_mgr_req_queue        *in_q = NULL;
 	struct cam_req_mgr_slot             *slot = NULL;
-	int32_t                              prev_wr_idx;
-	struct cam_req_mgr_core_session     *session;
-	struct cam_req_mgr_core_link        *sync_link;
-	int                                  sync_slot_idx, j = 0;
 
 	if (!data || !priv) {
 		CAM_ERR(CAM_CRM, "input args NULL %pK %pK", data, priv);
@@ -3415,57 +3328,6 @@ int cam_req_mgr_process_sched_req(void *priv, void *data)
 		sched_req->additional_timeout);
 
 	mutex_lock(&link->req.lock);
-
-	prev_wr_idx = in_q->wr_idx;
-	cam_common_dec_idx(&prev_wr_idx, 1, in_q->num_slots);
-	slot = &in_q->slot[prev_wr_idx];
-	CAM_DBG(CAM_CRM,
-		"link_hdl %x prev_wr_idx:%d curr_req:%lld prev_req:%lld",
-		sched_req->link_hdl, prev_wr_idx,
-		sched_req->req_id, slot->req_id);
-	if ((slot->req_id > 1) && (sched_req->req_id > (slot->req_id + 1)) && check_concurrency &&
-		!(CAM_LINK_PROPERTY_AUX_SESSION & link->properties_mask)) {
-		session = (struct cam_req_mgr_core_session *)link->parent;
-		if (!session) {
-			CAM_WARN(CAM_CRM, "session ptr NULL %x", link->link_hdl);
-			mutex_unlock(&link->req.lock);
-			return -EINVAL;
-		}
-
-		mutex_lock(&session->lock);
-
-		for (i = 0; i < MAXIMUM_LINKS_PER_SESSION; i++) {
-			sync_link = session->links[i];
-			if (sync_link && sync_link != link &&
-				!(CAM_LINK_PROPERTY_AUX_SESSION & sync_link->properties_mask)) {
-				sync_slot_idx = __cam_req_mgr_find_slot_for_req(
-					sync_link->req.in_q,
-					sched_req->req_id - 1);
-				CAM_DBG(CAM_CRM, "sync link:%x req:%lld slot_idx:%d",
-					sync_link->link_hdl,
-					sched_req->req_id - 1,
-					sync_slot_idx);
-				if (sync_slot_idx >= 0) {
-					j++;
-				}
-			}
-		}
-
-		mutex_unlock(&session->lock);
-
-		CAM_DBG(CAM_CRM, "link_hdl %x mask:0x%x", sched_req->link_hdl, link->properties_mask);
-		if (j > 0) {
-			cam_common_inc_idx(&in_q->wr_idx, 1, in_q->num_slots);
-			CAM_INFO(CAM_CRM,
-				"Insert an empty slot for link_hdl %x, req_id %lld will be at slot %d",
-				sched_req->link_hdl, sched_req->req_id,
-				in_q->wr_idx);
-		} else {
-			CAM_DBG(CAM_CRM, "link_hdl %x, req_id %lld no need to insert an empty slot",
-				sched_req->link_hdl, sched_req->req_id);
-		}
-	}
-
 	slot = &in_q->slot[in_q->wr_idx];
 
 	if (slot->status != CRM_SLOT_STATUS_NO_REQ &&
@@ -3478,6 +3340,21 @@ int cam_req_mgr_process_sched_req(void *priv, void *data)
 	slot->skip_idx = 0;
 	slot->recover = sched_req->bubble_enable;
 
+	if (sched_req->additional_timeout < 0) {
+		CAM_WARN(CAM_CRM,
+			"Requested timeout is invalid [%dms]",
+			sched_req->additional_timeout);
+		slot->additional_timeout = 0;
+	} else if (sched_req->additional_timeout >
+		CAM_REQ_MGR_WATCHDOG_TIMEOUT_MAX) {
+		CAM_WARN(CAM_CRM,
+			"Requested timeout [%dms] max supported timeout [%dms] resetting to new max",
+			sched_req->additional_timeout,
+			CAM_REQ_MGR_WATCHDOG_TIMEOUT_MAX);
+		slot->additional_timeout = sched_req->additional_timeout;
+	} else {
+		slot->additional_timeout = sched_req->additional_timeout;
+	}
 	if ((sched_req->num_valid_params > 0) &&
 		(sched_req->param_mask & CAM_CRM_MISMATCHED_FRAME_MODE_MASK))
 		slot->mismatched_frame_mode = sched_req->params[0];
@@ -3611,7 +3488,7 @@ end:
 /**
  * cam_req_mgr_process_add_req()
  *
- * @brief: This runs in workque thread context. Call core funcs to check
+ * @brief: This runs in worker thread context. Call core funcs to check
  *         which peding requests can be processed.
  * @priv : link information.
  * @data : contains information about frame_id, link etc.
@@ -3882,7 +3759,7 @@ void __cam_req_mgr_apply_on_bubble(
 /**
  * cam_req_mgr_issue_resume()
  *
- * @brief: This runs in workque thread context to issue
+ * @brief: This runs in worker thread context to issue
  *         resume cmd to relevant devices
  * @priv : link information
  * @data : contains information on the resume message
@@ -3918,7 +3795,7 @@ end:
 /**
  * cam_req_mgr_process_error()
  *
- * @brief: This runs in workque thread context. bubble /err recovery.
+ * @brief: This runs in worker thread context. bubble /err recovery.
  * @priv : link information.
  * @data : contains information about frame_id, link etc.
  *
@@ -3979,8 +3856,7 @@ int cam_req_mgr_process_error(void *priv, void *data)
 				mutex_unlock(&link->req.lock);
 				return 0;
 			} else if (slot->status != CRM_SLOT_STATUS_REQ_PENDING
-			&& slot->status != CRM_SLOT_STATUS_REQ_APPLIED
-			&& slot->status != CRM_SLOT_STATUS_REQ_DONE) {
+			&& slot->status != CRM_SLOT_STATUS_REQ_APPLIED) {
 				CAM_WARN(CAM_CRM,
 					"req_id %lld can not be recovered %d",
 					err_info->req_id, slot->status);
@@ -4098,7 +3974,7 @@ end:
 /**
  * cam_req_mgr_process_stop()
  *
- * @brief: This runs in workque thread context. stop notification.
+ * @brief: This runs in worker thread context. stop notification.
  * @priv : link information.
  * @data : contains information about frame_id, link etc.
  *
@@ -4124,7 +4000,7 @@ end:
 /**
  * cam_req_mgr_process_trigger()
  *
- * @brief: This runs in workque thread context. Call core funcs to check
+ * @brief: This runs in worker thread context. Call core funcs to check
  *         which peding requests can be processed.
  * @priv : link information.
  * @data : contains information about frame_id, link etc.
@@ -4233,8 +4109,7 @@ static int cam_req_mgr_process_trigger(void *priv, void *data)
 	 * the rd_idx is updated at EOF.
 	 */
 	if ((trigger_data->trigger == CAM_TRIGGER_POINT_SOF) &&
-		((in_q->slot[in_q->rd_idx].status == CRM_SLOT_STATUS_REQ_APPLIED) ||
-		(in_q->slot[in_q->rd_idx].status == CRM_SLOT_STATUS_REQ_DONE))) {
+		(in_q->slot[in_q->rd_idx].status == CRM_SLOT_STATUS_REQ_APPLIED)) {
 		/*
 		 * Do NOT reset req q slot data here, it can not be done
 		 * here because we need to preserve the data to handle bubble.
@@ -4275,11 +4150,11 @@ end:
  */
 static int cam_req_mgr_cb_add_req(struct cam_req_mgr_add_request *add_req)
 {
-	int                             rc = 0, i = 0, idx;
-	struct crm_workq_task          *task = NULL;
-	struct cam_req_mgr_core_link   *link = NULL;
-	struct cam_req_mgr_add_request *dev_req;
-	struct crm_task_payload        *task_data;
+	int                                      rc = 0, i = 0, idx;
+	struct cam_worker_wrapper_taskdata_args  task;
+	struct cam_req_mgr_core_link            *link;
+	struct cam_req_mgr_add_request          *dev_req;
+	struct crm_task_payload                 *task_data;
 
 	if (!add_req) {
 		CAM_ERR(CAM_CRM, "sof_data is NULL");
@@ -4299,6 +4174,16 @@ static int cam_req_mgr_cb_add_req(struct cam_req_mgr_add_request *add_req)
 		link->state, link->link_hdl);
 
 	mutex_lock(&link->lock);
+
+	/*
+	 * UAF mitigation: Check if in_q was freed
+	 */
+	if (!link->req.in_q) {
+		CAM_ERR(CAM_CRM, "in_q freed for link %x", add_req->link_hdl);
+		mutex_unlock(&link->lock);
+		return -EINVAL;
+	}
+
 	/* Validate if req id is present in input queue */
 	idx = __cam_req_mgr_find_slot_for_req(link->req.in_q, add_req->req_id);
 	if (idx < 0) {
@@ -4316,16 +4201,23 @@ static int cam_req_mgr_cb_add_req(struct cam_req_mgr_add_request *add_req)
 		goto end;
 	}
 
-	task = cam_req_mgr_workq_get_task(link->workq);
-	if (!task) {
+	rc = cam_worker_wrapper_get(link->worker_ctx, &task);
+	if (rc) {
 		CAM_ERR_RATE_LIMIT(CAM_CRM, "no empty task dev %x req %lld",
 			add_req->dev_hdl, add_req->req_id);
 		rc = -EBUSY;
 		goto end;
 	}
 
-	task_data = (struct crm_task_payload *)task->payload;
-	task_data->type = CRM_WORKQ_TASK_DEV_ADD_REQ;
+	task_data = (struct crm_task_payload *)cam_worker_wrapper_get_task_payload(
+		link->worker_ctx, &task);
+	if (!task_data) {
+		CAM_ERR(CAM_CRM, "get task payload failed.");
+		rc = -EINVAL;
+		goto end;
+	}
+
+	task_data->type = CRM_WORKER_TASK_DEV_ADD_REQ;
 	dev_req = (struct cam_req_mgr_add_request *)&task_data->u;
 	dev_req->req_id = add_req->req_id;
 	dev_req->link_hdl = add_req->link_hdl;
@@ -4349,8 +4241,14 @@ static int cam_req_mgr_cb_add_req(struct cam_req_mgr_add_request *add_req)
 		}
 	}
 
-	task->process_cb = &cam_req_mgr_process_add_req;
-	rc = cam_req_mgr_workq_enqueue_task(task, link, CRM_TASK_PRIORITY_0);
+	task.task_priority = WORKER_TASK_PRIORITY_0;
+	rc = cam_worker_wrapper_enqueue(link->worker_ctx, &task,
+		link, task_data, &cam_req_mgr_process_add_req);
+	if (rc) {
+		CAM_ERR(CAM_CRM, "Enqueue worker failed.");
+		goto end;
+	}
+
 	CAM_DBG(CAM_CRM, "X: dev %x dev req %lld on link 0x%x",
 		add_req->dev_hdl, add_req->req_id, link->link_hdl);
 
@@ -4371,12 +4269,12 @@ end:
 static int cam_req_mgr_cb_notify_err(
 	struct cam_req_mgr_error_notify *err_info)
 {
-	int                              rc = 0;
-	struct crm_workq_task           *task = NULL;
-	struct cam_req_mgr_core_link    *link = NULL;
-	struct cam_req_mgr_error_notify *notify_err;
-	struct crm_task_payload         *task_data;
-	struct cam_req_mgr_state_monitor state;
+	int                                      rc = 0;
+	struct cam_worker_wrapper_taskdata_args  task;
+	struct cam_req_mgr_core_link            *link;
+	struct cam_req_mgr_error_notify         *notify_err;
+	struct crm_task_payload                 *task_data;
+	struct cam_req_mgr_state_monitor         state;
 
 	if (!err_info) {
 		CAM_ERR(CAM_CRM, "err_info is NULL");
@@ -4407,23 +4305,35 @@ static int cam_req_mgr_cb_notify_err(
 	crm_timer_reset(link->watchdog);
 	spin_unlock_bh(&link->link_state_spin_lock);
 
-	task = cam_req_mgr_workq_get_task(link->workq);
-	if (!task) {
-		CAM_ERR(CAM_CRM, "no empty task req_id %lld", err_info->req_id);
+	rc = cam_worker_wrapper_get(link->worker_ctx, &task);
+	if (rc) {
+		CAM_ERR(CAM_CRM, "get worker failed.");
 		rc = -EBUSY;
 		goto end;
 	}
 
-	task_data = (struct crm_task_payload *)task->payload;
-	task_data->type = CRM_WORKQ_TASK_NOTIFY_ERR;
+	task_data = (struct crm_task_payload *)cam_worker_wrapper_get_task_payload(
+		link->worker_ctx, &task);
+	if (!task_data) {
+		CAM_ERR(CAM_CRM, "get task payload failed.");
+		rc = -EINVAL;
+		goto end;
+	}
+
+	task_data->type = CRM_WORKER_TASK_NOTIFY_ERR;
 	notify_err = (struct cam_req_mgr_error_notify *)&task_data->u;
 	notify_err->req_id = err_info->req_id;
 	notify_err->link_hdl = err_info->link_hdl;
 	notify_err->dev_hdl = err_info->dev_hdl;
 	notify_err->error = err_info->error;
 	notify_err->trigger = err_info->trigger;
-	task->process_cb = &cam_req_mgr_process_error;
-	rc = cam_req_mgr_workq_enqueue_task(task, link, CRM_TASK_PRIORITY_0);
+
+	task.task_priority = WORKER_TASK_PRIORITY_0;
+	rc = cam_worker_wrapper_enqueue(link->worker_ctx, &task,
+		link, task_data, &cam_req_mgr_process_error);
+	if (rc)
+		CAM_ERR(CAM_CRM, "Enqueue worker failed.");
+
 
 end:
 	return rc;
@@ -4529,11 +4439,11 @@ end:
 static int cam_req_mgr_cb_notify_stop(
 	struct cam_req_mgr_notify_stop *stop_info)
 {
-	int                              rc = 0;
-	struct crm_workq_task           *task = NULL;
-	struct cam_req_mgr_core_link    *link = NULL;
-	struct cam_req_mgr_notify_stop  *notify_stop;
-	struct crm_task_payload         *task_data;
+	int                                      rc = 0;
+	struct cam_worker_wrapper_taskdata_args  task;
+	struct cam_req_mgr_core_link            *link;
+	struct cam_req_mgr_notify_stop          *notify_stop;
+	struct crm_task_payload                 *task_data;
 
 	if (!stop_info) {
 		CAM_ERR(CAM_CRM, "stop_info is NULL");
@@ -4559,19 +4469,30 @@ static int cam_req_mgr_cb_notify_stop(
 	link->watchdog->pause_timer = true;
 	spin_unlock_bh(&link->link_state_spin_lock);
 
-	task = cam_req_mgr_workq_get_task(link->workq);
-	if (!task) {
+	rc = cam_worker_wrapper_get(link->worker_ctx, &task);
+	if (rc) {
 		CAM_ERR(CAM_CRM, "no empty task");
 		rc = -EBUSY;
 		goto end;
 	}
 
-	task_data = (struct crm_task_payload *)task->payload;
-	task_data->type = CRM_WORKQ_TASK_NOTIFY_ERR;
+	task_data = (struct crm_task_payload *)cam_worker_wrapper_get_task_payload(
+		link->worker_ctx, &task);
+	if (!task_data) {
+		CAM_ERR(CAM_CRM, "get task payload failed.");
+		rc = -EINVAL;
+		goto end;
+	}
+
+	task_data->type = CRM_WORKER_TASK_NOTIFY_ERR;
 	notify_stop = (struct cam_req_mgr_notify_stop *)&task_data->u;
 	notify_stop->link_hdl = stop_info->link_hdl;
-	task->process_cb = &cam_req_mgr_process_stop;
-	rc = cam_req_mgr_workq_enqueue_task(task, link, CRM_TASK_PRIORITY_0);
+
+	task.task_priority = WORKER_TASK_PRIORITY_0;
+	rc = cam_worker_wrapper_enqueue(link->worker_ctx, &task,
+		link, task_data, &cam_req_mgr_process_stop);
+	if (rc)
+		CAM_ERR(CAM_CRM, "enqueue worker failed");
 
 end:
 	return rc;
@@ -4582,7 +4503,7 @@ end:
 /**
  * cam_req_mgr_cb_notify_trigger()
  *
- * @brief   : SOF received from device, sends trigger through workqueue
+ * @brief   : SOF received from device, sends trigger through worker
  * @sof_data: contains information about frame_id, link etc.
  *
  * @return  : 0 on success
@@ -4592,13 +4513,13 @@ static int cam_req_mgr_cb_notify_trigger(
 	struct cam_req_mgr_trigger_notify *trigger_data)
 {
 	int32_t                          rc = 0, trigger_id = 0;
-	uint32_t                         trigger;
-	struct crm_workq_task           *task = NULL;
-	struct cam_req_mgr_core_link    *link = NULL;
-	struct cam_req_mgr_trigger_notify   *notify_trigger;
-	struct crm_task_payload         *task_data;
-	struct cam_req_mgr_state_monitor state;
-	struct cam_req_mgr_req_queue    *in_q = NULL;
+	uint32_t                                 trigger;
+	struct cam_worker_wrapper_taskdata_args  task;
+	struct cam_req_mgr_core_link            *link = NULL;
+	struct cam_req_mgr_trigger_notify       *notify_trigger;
+	struct crm_task_payload                 *task_data;
+	struct cam_req_mgr_state_monitor         state;
+	struct cam_req_mgr_req_queue            *in_q = NULL;
 
 	if (!trigger_data) {
 		CAM_ERR(CAM_CRM, "trigger_data is NULL");
@@ -4613,7 +4534,7 @@ static int cam_req_mgr_cb_notify_trigger(
 		goto end;
 	}
 
-	CAM_DBG(CAM_REQ|CAM_CRM, "link_hdl %x frame_id %lld, trigger %x\n",
+	CAM_DBG(CAM_REQ, "link_hdl %x frame_id %lld, trigger %x",
 		trigger_data->link_hdl,
 		trigger_data->frame_id,
 		trigger_data->trigger);
@@ -4630,6 +4551,14 @@ static int cam_req_mgr_cb_notify_trigger(
 		goto end;
 	}
 
+	if (link->state < CAM_CRM_LINK_STATE_READY) {
+		spin_unlock_bh(&link->req.reset_link_spin_lock);
+		CAM_ERR_RATE_LIMIT(CAM_CRM, "Trigger received in link_state %d link_hdl %x",
+			link->state, trigger_data->link_hdl);
+		rc = -EINVAL;
+		goto end;
+	}
+
 	state.req_state = CAM_CRM_NOTIFY_TRIGGER;
 	state.req_id = in_q->slot[in_q->rd_idx].req_id;
 	state.dev_hdl = -1;
@@ -4638,7 +4567,7 @@ static int cam_req_mgr_cb_notify_trigger(
 	spin_unlock_bh(&link->req.reset_link_spin_lock);
 
 	/*
-	 * Reduce the workq overhead when there is
+	 * Reduce the worker overhead when there is
 	 * not any eof event found.
 	 */
 	if (trigger == CAM_TRIGGER_POINT_EOF) {
@@ -4694,8 +4623,8 @@ static int cam_req_mgr_cb_notify_trigger(
 	}
 	spin_unlock_bh(&link->link_state_spin_lock);
 
-	task = cam_req_mgr_workq_get_task(link->workq);
-	if (!task) {
+	rc = cam_worker_wrapper_get(link->worker_ctx, &task);
+	if (rc) {
 		CAM_ERR_RATE_LIMIT(CAM_CRM, "no empty task frame %lld",
 			trigger_data->frame_id);
 		rc = -EBUSY;
@@ -4705,9 +4634,21 @@ static int cam_req_mgr_cb_notify_trigger(
 		spin_unlock_bh(&link->link_state_spin_lock);
 		goto end;
 	}
-	task_data = (struct crm_task_payload *)task->payload;
+
+	task_data = (struct crm_task_payload *)cam_worker_wrapper_get_task_payload(
+		link->worker_ctx, &task);
+	if (!task_data) {
+		CAM_ERR(CAM_CRM, "get task payload failed.");
+		rc = -EINVAL;
+		spin_lock_bh(&link->link_state_spin_lock);
+		if ((link->watchdog) && !(link->watchdog->pause_timer))
+			link->watchdog->pause_timer = true;
+		spin_unlock_bh(&link->link_state_spin_lock);
+		goto end;
+	}
+
 	task_data->type = (trigger_data->trigger == CAM_TRIGGER_POINT_SOF) ?
-		CRM_WORKQ_TASK_NOTIFY_SOF : CRM_WORKQ_TASK_NOTIFY_EOF;
+		CRM_WORKER_TASK_NOTIFY_SOF : CRM_WORKER_TASK_NOTIFY_EOF;
 	notify_trigger = (struct cam_req_mgr_trigger_notify *)&task_data->u;
 	notify_trigger->frame_id = trigger_data->frame_id;
 	notify_trigger->link_hdl = trigger_data->link_hdl;
@@ -4715,8 +4656,12 @@ static int cam_req_mgr_cb_notify_trigger(
 	notify_trigger->trigger = trigger_data->trigger;
 	notify_trigger->req_id = trigger_data->req_id;
 	notify_trigger->sof_timestamp_val = trigger_data->sof_timestamp_val;
-	task->process_cb = &cam_req_mgr_process_trigger;
-	rc = cam_req_mgr_workq_enqueue_task(task, link, CRM_TASK_PRIORITY_0);
+
+	task.task_priority = WORKER_TASK_PRIORITY_0;
+	rc = cam_worker_wrapper_enqueue(link->worker_ctx, &task,
+		link, task_data, &cam_req_mgr_process_trigger);
+	if (rc)
+		CAM_ERR(CAM_CRM, "Enqueue worker failed.");
 
 end:
 	return rc;
@@ -4813,7 +4758,7 @@ static int cam_req_mgr_cb_notify_msg(
 		break;
 	case CAM_REQ_MGR_MSG_NOTIFY_FOR_SYNCED_RESUME:  {
 		struct crm_task_payload *task_data = NULL;
-		struct crm_workq_task *task = NULL;
+		struct cam_worker_wrapper_taskdata_args task;
 		struct cam_req_mgr_notify_msg *notify_msg;
 
 		for (i = 0; i < link->num_devs; i++) {
@@ -4825,23 +4770,32 @@ static int cam_req_mgr_cb_notify_msg(
 		}
 
 		if (link->resume_sync_curr_mask == link->resume_sync_dev_mask) {
-			task = cam_req_mgr_workq_get_task(link->workq);
-			if (!task) {
+			rc = cam_worker_wrapper_get(link->worker_ctx, &task);
+			if (rc) {
 				CAM_ERR(CAM_CRM, "no empty task");
 				rc = -EBUSY;
 				break;
 			}
 
 			link->resume_sync_curr_mask = 0;
-			task_data = (struct crm_task_payload *)task->payload;
-			task_data->type = CRM_WORKQ_TASK_TRIGGER_SYNCED_RESUME;
+			task_data = (struct crm_task_payload *)cam_worker_wrapper_get_task_payload(
+				link->worker_ctx, &task);
+			if (!task_data) {
+				CAM_ERR(CAM_CRM, "get task payload failed.");
+				rc = -EINVAL;
+				break;
+			}
+
+			task_data->type = CRM_WORKER_TASK_TRIGGER_SYNCED_RESUME;
 			notify_msg = (struct cam_req_mgr_notify_msg *)&task_data->u;
 			notify_msg->req_id = msg->req_id;
 			notify_msg->link_hdl = msg->link_hdl;
 			notify_msg->dev_hdl = msg->dev_hdl;
 			notify_msg->msg_type = msg->msg_type;
-			task->process_cb = &cam_req_mgr_issue_resume;
-			rc = cam_req_mgr_workq_enqueue_task(task, link, CRM_TASK_PRIORITY_0);
+
+			task.task_priority = WORKER_TASK_PRIORITY_0;
+			rc = cam_worker_wrapper_enqueue(link->worker_ctx, &task,
+				link, task_data, &cam_req_mgr_issue_resume);
 		}
 	}
 		break;
@@ -4854,40 +4808,6 @@ static int cam_req_mgr_cb_notify_msg(
 			snprintf(dev->dev_info.name, sizeof(dev->dev_info.name), "%s(%s)",
 				"cam-isp", msg->u.ife_hw_name);
 			break;
-		}
-	}
-		break;
-	case CAM_REQ_MGR_MSG_NOTIFY_REQ_DONE: {
-		spin_lock_bh(&link->req.reset_link_spin_lock);
-		in_q = link->req.in_q;
-		if (!in_q) {
-			CAM_ERR(CAM_CRM, "in_q ptr NULL, link_hdl %x", msg->link_hdl);
-			spin_unlock_bh(&link->req.reset_link_spin_lock);
-			return -EINVAL;
-		}
-
-		slot_idx = __cam_req_mgr_find_slot_for_req(
-			in_q, msg->req_id);
-		if (slot_idx == -1) {
-			CAM_ERR(CAM_CRM, "Req: %lld not found on link: 0x%x",
-				msg->req_id, link->link_hdl);
-			spin_unlock_bh(&link->req.reset_link_spin_lock);
-			return -EINVAL;
-		}
-
-		cam_common_inc_idx(&slot_idx, link->max_delay - 1, link->req.in_q->num_slots);
-		slot = &in_q->slot[slot_idx];
-		spin_unlock_bh(&link->req.reset_link_spin_lock);
-
-		if (slot->status == CRM_SLOT_STATUS_REQ_APPLIED) {
-			slot->status = CRM_SLOT_STATUS_REQ_DONE;
-			CAM_DBG(CAM_CRM, "req:%lld slot:%d status change from %d to %d on link:0x%x",
-				msg->req_id, slot_idx, CRM_SLOT_STATUS_REQ_APPLIED,
-				CRM_SLOT_STATUS_REQ_DONE, link->link_hdl);
-		} else {
-			rc = -EINVAL;
-			CAM_ERR(CAM_CRM, "Req:%lld status isn't APPLIED on link: 0x%x",
-				msg->req_id, link->link_hdl);
 		}
 	}
 		break;
@@ -5183,21 +5103,8 @@ int cam_req_mgr_create_session(
 	cam_session->sync_mode = CAM_REQ_MGR_SYNC_MODE_NO_SYNC;
 	list_add(&cam_session->entry, &g_crm_core_dev->session_head);
 	mutex_unlock(&cam_session->lock);
-	check_concurrency = ses_info->is_check_concurrency; //xiaomi added
 end:
 	mutex_unlock(&g_crm_core_dev->crm_lock);
-/*xiaomi added debug_tool begin*/
-	if(debug_tool != 0 && debug_tool_init_count == 0)
-	{
-		cam_init_message_buffer();
-		debug_tool_init_count = 1;
-	}
-	else if(debug_tool == 0 && debug_tool_init_count != 0)
-	{
-		cam_deinit_message_buffer();
-		debug_tool_init_count = 0;
-	}
-/*xiaomi added debug_tool end*/
 	return rc;
 }
 
@@ -5222,28 +5129,30 @@ static int __cam_req_mgr_unlink(
 	link->state = CAM_CRM_LINK_STATE_IDLE;
 	spin_unlock_bh(&link->link_state_spin_lock);
 
+	mutex_lock(&link->lock);
+	spin_lock_bh(&link->link_state_spin_lock);
+	/* Destroy timer of link */
+	crm_timer_exit(&link->watchdog);
+	spin_unlock_bh(&link->link_state_spin_lock);
+	/* Release session mutex for worker processing */
+	mutex_unlock(&session->lock);
+
 	if (!link->is_shutdown) {
 		/* Hold the request lock prior to disconnecting link */
-		mutex_unlock(&session->lock);
 		mutex_lock(&link->req.lock);
 		rc = __cam_req_mgr_disconnect_link(link);
 		if (rc)
 			CAM_ERR(CAM_CORE,
 				"Unlink for all devices was not successful");
 		mutex_unlock(&link->req.lock);
-		mutex_lock(&session->lock);
 	}
 
-	mutex_lock(&link->lock);
-	spin_lock_bh(&link->link_state_spin_lock);
-	/* Destroy timer of link */
-	crm_timer_exit(&link->watchdog);
-	spin_unlock_bh(&link->link_state_spin_lock);
-	/* Release session mutex for workq processing */
-	mutex_unlock(&session->lock);
-	/* Destroy workq of link */
-	cam_req_mgr_workq_destroy(&link->workq);
-	/* Acquire session mutex after workq flush */
+	/* Destroy worker of link and corresponding task data */
+	cam_worker_wrapper_deinit(link->worker_ctx);
+	link->worker_ctx = NULL;
+	CAM_MEM_FREE(link->task_data);
+	link->task_data = NULL;
+	/* Acquire session mutex after worker flush */
 	mutex_lock(&session->lock);
 	/* Cleanup request tables and unlink devices */
 	__cam_req_mgr_destroy_link_info(link);
@@ -5323,24 +5232,20 @@ end:
 	return rc;
 }
 
-static void cam_req_mgr_process_workq_link_worker(struct work_struct *w)
-{
-	cam_req_mgr_process_workq(w);
-}
-
 int cam_req_mgr_link(struct cam_req_mgr_ver_info *link_info)
 {
 	int                                     rc = 0;
-	int                                     wq_flag = 0;
 	char                                    buf[128];
 	struct cam_create_dev_hdl               root_dev = {0};
 	struct cam_req_mgr_core_session        *cam_session;
 	struct cam_req_mgr_core_link           *link;
+	struct cam_worker_wrapper_init_args     worker_init_args = {0};
 
 	if (!link_info) {
 		CAM_DBG(CAM_CRM, "NULL pointer");
 		return -EINVAL;
 	}
+
 	if (link_info->u.link_info_v1.num_devices > CAM_REQ_MGR_MAX_HANDLES) {
 		CAM_ERR(CAM_CRM, "Invalid num devices %d",
 			link_info->u.link_info_v1.num_devices);
@@ -5405,21 +5310,27 @@ int cam_req_mgr_link(struct cam_req_mgr_ver_info *link_info)
 	/* Create worker for current link */
 	snprintf(buf, sizeof(buf), "%x-%x",
 		link_info->u.link_info_v1.session_hdl, link->link_hdl);
-	wq_flag = CAM_WORKQ_FLAG_HIGH_PRIORITY | CAM_WORKQ_FLAG_SERIAL;
-	rc = cam_req_mgr_workq_create(buf, CRM_WORKQ_NUM_TASKS,
-		&link->workq, CRM_WORKQ_USAGE_NON_IRQ, wq_flag,
-		cam_req_mgr_process_workq_link_worker);
+
+	worker_init_args.name = buf;
+	worker_init_args.num_tasks = CRM_WORKER_NUM_TASKS;
+	worker_init_args.max_active = 0;
+	worker_init_args.in_irq = WORKER_USAGE_IRQ;
+	worker_init_args.flag = (CAM_WORKER_FLAG_HIGHPRI | CAM_WORKER_FLAG_SERIAL);
+	worker_init_args.priv_data = NULL;
+	worker_init_args.index = 0;
+	worker_init_args.worker_ctx_priv = &link->worker_ctx;
+	rc = cam_worker_wrapper_init(&worker_init_args, WORKER_CLASS_NRT);
 	if (rc < 0) {
 		CAM_ERR(CAM_CRM, "FATAL: unable to create worker");
 		__cam_req_mgr_destroy_link_info(link);
 		goto setup_failed;
 	}
 
-	/* Assign payload to workqueue tasks */
-	rc = __cam_req_mgr_setup_payload(link->workq);
+	/* Assign payload to worker tasks */
+	rc = __cam_req_mgr_setup_payload(link);
 	if (rc < 0) {
 		__cam_req_mgr_destroy_link_info(link);
-		cam_req_mgr_workq_destroy(&link->workq);
+		cam_worker_wrapper_deinit(link->worker_ctx);
 		goto setup_failed;
 	}
 
@@ -5441,16 +5352,17 @@ link_hdl_fail:
 int cam_req_mgr_link_v2(struct cam_req_mgr_ver_info *link_info)
 {
 	int                                     rc = 0;
-	int                                     wq_flag = 0;
 	char                                    buf[128];
 	struct cam_create_dev_hdl               root_dev = {0};
 	struct cam_req_mgr_core_session        *cam_session;
 	struct cam_req_mgr_core_link           *link;
+	struct cam_worker_wrapper_init_args     worker_init_args = {0};
 
 	if (!link_info) {
 		CAM_DBG(CAM_CRM, "NULL pointer");
 		return -EINVAL;
 	}
+
 	if (link_info->u.link_info_v2.num_devices >
 		CAM_REQ_MGR_MAX_HANDLES_V2) {
 		CAM_ERR(CAM_CRM, "Invalid num devices %d",
@@ -5516,21 +5428,27 @@ int cam_req_mgr_link_v2(struct cam_req_mgr_ver_info *link_info)
 	/* Create worker for current link */
 	snprintf(buf, sizeof(buf), "%x-%x",
 		link_info->u.link_info_v2.session_hdl, link->link_hdl);
-	wq_flag = CAM_WORKQ_FLAG_HIGH_PRIORITY | CAM_WORKQ_FLAG_SERIAL;
-	rc = cam_req_mgr_workq_create(buf, CRM_WORKQ_NUM_TASKS,
-		&link->workq, CRM_WORKQ_USAGE_NON_IRQ, wq_flag,
-		cam_req_mgr_process_workq_link_worker);
+
+	worker_init_args.name = buf;
+	worker_init_args.num_tasks = CRM_WORKER_NUM_TASKS;
+	worker_init_args.max_active = 1;
+	worker_init_args.in_irq = WORKER_USAGE_IRQ;
+	worker_init_args.flag = (CAM_WORKER_FLAG_HIGHPRI | CAM_WORKER_FLAG_SERIAL);
+	worker_init_args.priv_data = NULL;
+	worker_init_args.index = 0;
+	worker_init_args.worker_ctx_priv = &link->worker_ctx;
+	rc = cam_worker_wrapper_init(&worker_init_args, WORKER_CLASS_NRT);
 	if (rc < 0) {
 		CAM_ERR(CAM_CRM, "FATAL: unable to create worker");
 		__cam_req_mgr_destroy_link_info(link);
 		goto setup_failed;
 	}
 
-	/* Assign payload to workqueue tasks */
-	rc = __cam_req_mgr_setup_payload(link->workq);
+	/* Assign payload to worker tasks */
+	rc = __cam_req_mgr_setup_payload(link);
 	if (rc < 0) {
 		__cam_req_mgr_destroy_link_info(link);
-		cam_req_mgr_workq_destroy(&link->workq);
+		cam_worker_wrapper_deinit(link->worker_ctx);
 		goto setup_failed;
 	}
 
@@ -5623,12 +5541,15 @@ int cam_req_mgr_schedule_request(
 		goto end;
 	}
 
+	mutex_lock(&link->lock);
 	session = (struct cam_req_mgr_core_session *)link->parent;
 	if (!session) {
 		CAM_WARN(CAM_CRM, "session ptr NULL %x", sched_req->link_hdl);
+		mutex_unlock(&link->lock);
 		rc = -EINVAL;
 		goto end;
 	}
+	mutex_unlock(&link->lock);
 
 	if (sched_req->req_id <= link->last_flush_id) {
 		CAM_INFO(CAM_CRM,
@@ -5686,12 +5607,15 @@ int cam_req_mgr_schedule_request_v2(
 		goto end;
 	}
 
+	mutex_lock(&link->lock);
 	session = (struct cam_req_mgr_core_session *)link->parent;
 	if (!session) {
 		CAM_WARN(CAM_CRM, "session ptr NULL %x", sched_req->link_hdl);
+		mutex_unlock(&link->lock);
 		rc = -EINVAL;
 		goto end;
 	}
+	mutex_unlock(&link->lock);
 
 	if (sched_req->req_id <= link->last_flush_id) {
 		CAM_INFO(CAM_CRM,
@@ -5790,12 +5714,15 @@ int cam_req_mgr_schedule_request_v3(
 		goto end;
 	}
 
+	mutex_lock(&link->lock);
 	session = (struct cam_req_mgr_core_session *)link->parent;
 	if (!session) {
 		CAM_WARN(CAM_CRM, "session ptr NULL %x", sched_req->link_hdl);
+		mutex_unlock(&link->lock);
 		rc = -EINVAL;
 		goto end;
 	}
+	mutex_unlock(&link->lock);
 
 	if (sched_req->req_id <= link->last_flush_id) {
 		CAM_INFO(CAM_CRM,
@@ -5945,7 +5872,7 @@ int cam_req_mgr_sync_config(
 	}
 
 	if (sync_info->sync_mode == CAM_REQ_MGR_SYNC_MODE_SYNC) {
-		for (i = 0; i < sync_info->num_links; i++) {
+		for (i = 0; i < sync_info->num_links && link[i]; i++) {
 			j = 0;
 			sync_idx = 0;
 			CAM_DBG(CAM_REQ|CAM_CRM, "link %x adds sync link:",
@@ -5964,7 +5891,7 @@ int cam_req_mgr_sync_config(
 			link[i]->sof_timestamp = 0;
 		}
 	} else {
-		for (j = 0; j < sync_info->num_links; j++) {
+		for (j = 0; j < sync_info->num_links && link[j]; j++) {
 			link[j]->initial_skip = true;
 			link[j]->sof_timestamp = 0;
 		}
@@ -5984,13 +5911,13 @@ done:
 int cam_req_mgr_flush_requests(
 	struct cam_req_mgr_flush_info *flush_info)
 {
-	int                               rc = 0;
-	struct crm_workq_task            *task;
-	struct cam_req_mgr_core_link     *link;
-	struct cam_req_mgr_flush_info    *flush;
-	struct crm_task_payload          *task_data;
-	struct cam_req_mgr_core_session  *session;
-	unsigned long                     rem_jiffies;
+	int                                      rc = 0;
+	struct cam_worker_wrapper_taskdata_args  task;
+	struct cam_req_mgr_core_link            *link;
+	struct cam_req_mgr_flush_info           *flush;
+	struct crm_task_payload                 *task_data;
+	struct cam_req_mgr_core_session         *session;
+	unsigned long                            rem_jiffies;
 
 	if (!flush_info) {
 		CAM_ERR(CAM_CRM, "flush req is NULL");
@@ -6028,22 +5955,32 @@ int cam_req_mgr_flush_requests(
 		goto end;
 	}
 
-	task = cam_req_mgr_workq_get_task(link->workq);
-	if (!task) {
+	rc = cam_worker_wrapper_get(link->worker_ctx, &task);
+	if (rc) {
+		CAM_ERR(CAM_CRM, "no empty task");
 		rc = -ENOMEM;
 		goto end;
 	}
 
-	task_data = (struct crm_task_payload *)task->payload;
-	task_data->type = CRM_WORKQ_TASK_FLUSH_REQ;
+	task_data = (struct crm_task_payload *)cam_worker_wrapper_get_task_payload(
+		link->worker_ctx, &task);
+	if (!task_data) {
+		CAM_ERR(CAM_CRM, "get task payload failed.");
+		rc = -EINVAL;
+		goto end;
+	}
+
+	task_data->type = CRM_WORKER_TASK_FLUSH_REQ;
 	flush = (struct cam_req_mgr_flush_info *)&task_data->u;
 	flush->req_id = flush_info->req_id;
 	flush->link_hdl = flush_info->link_hdl;
 	flush->flush_type = flush_info->flush_type;
 	flush->reserved = flush_info->reserved;
-	task->process_cb = &cam_req_mgr_process_flush_req;
-	init_completion(&link->workq_comp);
-	rc = cam_req_mgr_workq_enqueue_task(task, link, CRM_TASK_PRIORITY_0);
+	init_completion(&link->worker_comp);
+
+	task.task_priority = WORKER_TASK_PRIORITY_0;
+	rc = cam_worker_wrapper_enqueue(link->worker_ctx, &task,
+		link, task_data, &cam_req_mgr_process_flush_req);
 	if (rc) {
 		CAM_ERR(CAM_CRM, "Failed to queue flush task rc: %d", rc);
 		goto end;
@@ -6051,7 +5988,7 @@ int cam_req_mgr_flush_requests(
 
 	/* Blocking call */
 	rem_jiffies = cam_common_wait_for_completion_timeout(
-		&link->workq_comp,
+		&link->worker_comp,
 		msecs_to_jiffies(CAM_REQ_MGR_SCHED_REQ_TIMEOUT));
 	if (!rem_jiffies) {
 		CAM_WARN(CAM_CRM, "Flush call timeout for session_hdl %u link_hdl %u type: %d",
@@ -6247,7 +6184,7 @@ static int cam_req_mgr_dump_state_monitor_info(
 	struct cam_common_hw_dump_args  dump_args;
 	size_t                          buf_len;
 	size_t                          remain_len;
-	uint32_t                        min_len;
+	size_t                          min_len;
 	uintptr_t                       cpu_addr;
 
 	rc = cam_mem_get_cpu_buf(dump_info->buf_handle,
@@ -6271,7 +6208,7 @@ static int cam_req_mgr_dump_state_monitor_info(
 		sizeof(struct cam_common_hw_dump_header) * CAM_CRM_DUMP_EVENT_NUM_HEADERS));
 
 	if (remain_len < min_len) {
-		CAM_WARN(CAM_CRM, "Dump buffer exhaust remain %zu min %u",
+		CAM_WARN(CAM_CRM, "Dump buffer exhaust remain %zu min %zu",
 			remain_len, min_len);
 		cam_mem_put_cpu_buf(dump_info->buf_handle);
 		return -ENOSPC;
@@ -6452,7 +6389,7 @@ static unsigned long cam_req_mgr_core_mini_dump_cb(void *dst, unsigned long len,
 		md_link->is_master = link->is_master;
 		md_link->initial_skip = link->initial_skip;
 		md_link->in_msync_mode = link->in_msync_mode;
-		md_link->wq_congestion = link->wq_congestion;
+		md_link->work_congestion = link->work_congestion;
 		memcpy(md_link->req.apply_data, link->req.apply_data,
 			sizeof(link->req.apply_data));
 		memcpy(md_link->req.prev_apply_data, link->req.prev_apply_data,
@@ -6461,13 +6398,7 @@ static unsigned long cam_req_mgr_core_mini_dump_cb(void *dst, unsigned long len,
 			sizeof(struct cam_req_mgr_req_queue));
 		md_link->req.num_tbl = link->req.num_tbl;
 
-		md_link->workq.workq_scheduled_ts =
-					    link->workq->workq_scheduled_ts;
-		md_link->workq.task.pending_cnt =
-				atomic_read(&link->workq->task.pending_cnt);
-		md_link->workq.task.free_cnt =
-				atomic_read(&link->workq->task.free_cnt);
-		md_link->workq.task.num_task = link->workq->task.num_task;
+		cam_worker_wrapper_dump_info_cb(link->worker_ctx, &md_link->worker_dump_info);
 
 		l_tbl = link->req.l_tbl;
 		j = 0;
@@ -6562,9 +6493,6 @@ int cam_req_mgr_core_device_deinit(void)
 
 	CAM_DBG(CAM_CRM, "g_crm_core_dev %pK", g_crm_core_dev);
 	cam_req_mgr_debug_unregister();
-	//xiaomi add
-	cam_deinit_message_buffer();
-	//end
 	mutex_destroy(&g_crm_core_dev->crm_lock);
 	CAM_MEM_FREE(g_crm_core_dev);
 	g_crm_core_dev = NULL;

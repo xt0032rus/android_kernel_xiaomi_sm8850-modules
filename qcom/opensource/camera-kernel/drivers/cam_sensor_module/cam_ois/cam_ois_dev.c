@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include "cam_ois_dev.h"
@@ -12,21 +12,6 @@
 #include "camera_main.h"
 #include "cam_compat.h"
 #include "cam_mem_mgr_api.h"
-/* xiaomi add for cci debug */
-#include "cam_cci_debug_util.h"
-/* xiaomi add for cci debug */
-
-/* xiaomi dev protection add*/
-#include "xm_cam_dev_protection.h"
-
-struct xm_cam_dev_info* get_ois_xm_cam_dev_info(struct cam_ois_ctrl_t *o_ctrl)
-{
-	if (NULL == o_ctrl) {
-		return NULL;
-	}
-	return &(o_ctrl->xm_cam_dev_info_data);
-}
-/* xiaomi dev protection add*/
 
 static struct cam_i3c_ois_data {
 	struct cam_ois_ctrl_t                       *o_ctrl;
@@ -203,7 +188,7 @@ static int cam_ois_init_subdev_param(struct cam_ois_ctrl_t *o_ctrl)
 static int cam_ois_i2c_component_bind(struct device *dev,
 	struct device *master_dev, void *data)
 {
-	int                          rc = 0, i = 0; //xiaomi add
+	int                          rc = 0;
 	struct i2c_client           *client = NULL;
 	struct cam_ois_ctrl_t       *o_ctrl = NULL;
 	struct cam_ois_soc_private  *soc_private = NULL;
@@ -241,28 +226,8 @@ static int cam_ois_i2c_component_bind(struct device *dev,
 	o_ctrl->io_master_info.master_type = I2C_MASTER;
 	o_ctrl->io_master_info.qup_client->i2c_client = client;
 
-	//xiaomi add  begain
-	o_ctrl->fw_store.fw_count = 0;
-	for (i = 0; i < MAX_FW_COUNT; i++) {
-		o_ctrl->fw_store.fw_name[i] = NULL;
-		o_ctrl->fw_store.fw[i] = NULL;
-	}
-	CAM_INFO(CAM_OIS, "Component ois_i2c %s bound successfully", client->name);
-	//xiaomi add end
-
 	np = of_node_get(client->dev.of_node);
 	drv_name = of_node_full_name(np);
-
-	//xiaomi add  begain
-	INIT_LIST_HEAD(&(o_ctrl->i2c_parklens_data.list_head));
-	parklens_atomic_set(&(o_ctrl->parklens_ctrl.parklens_opcode),
-		ENTER_PARKLENS_WITH_POWERDOWN);
-	parklens_atomic_set(&(o_ctrl->parklens_ctrl.exit_result),
-		PARKLENS_ENTER);
-	parklens_atomic_set(&(o_ctrl->parklens_ctrl.parklens_state),
-		PARKLENS_INVALID);
-	o_ctrl->parklens_ctrl.parklens_thread = NULL;
-	//xiaomi add end
 
 	soc_private = CAM_MEM_ZALLOC(sizeof(struct cam_ois_soc_private),
 		GFP_KERNEL);
@@ -287,25 +252,12 @@ static int cam_ois_i2c_component_bind(struct device *dev,
 	o_ctrl->bridge_intf.device_hdl = -1;
 
 	mutex_init(&(o_ctrl->ois_mutex));
+	INIT_LIST_HEAD(&(o_ctrl->read_buf_list));
 	o_ctrl->cam_ois_state = CAM_OIS_INIT;
 	CAM_GET_TIMESTAMP(ts_end);
 	CAM_GET_TIMESTAMP_DIFF_IN_MICRO(ts_start, ts_end, microsec);
 	cam_record_bind_latency(drv_name, microsec);
 	of_node_put(np);
-	/* xiaomi add for cci debug start */
-	rc = cam_cci_dev_create_debugfs_entry(o_ctrl->device_name,
-		o_ctrl->soc_info.index, CAM_OIS_NAME,
-		&o_ctrl->io_master_info, CCI_MASTER_MAX,
-		&o_ctrl->cci_debug);
-	if (rc) {
-		CAM_WARN(CAM_OIS, "debugfs creation failed");
-		rc = 0;
-	}
-	/* xiaomi add for cci debug end */
-
-	/* xiaomi dev protection add*/
-	xm_cam_dev_init_dev_info(get_ois_xm_cam_dev_info(o_ctrl), XM_CAM_DEV_TYPE_OIS);
-	/* xiaomi dev protection add*/
 
 	return rc;
 
@@ -346,16 +298,9 @@ static void cam_ois_i2c_component_unbind(struct device *dev,
 	cam_ois_shutdown(o_ctrl);
 	mutex_unlock(&(o_ctrl->ois_mutex));
 	cam_unregister_subdev(&(o_ctrl->v4l2_dev_str));
-	/* xiaomi add for cci debug start */
-	cam_cci_dev_remove_debugfs_entry((void *)o_ctrl->cci_debug);
-	/* xiaomi add for cci debug end */
-
-	/* xiaomi dev protection add*/
-	xm_cam_dev_destroy_dev_info(get_ois_xm_cam_dev_info(o_ctrl));
-	/* xiaomi dev protection add*/
-
 	cam_sensor_util_release_resources(&(o_ctrl->io_master_info), soc_info);
 	v4l2_set_subdevdata(&o_ctrl->v4l2_dev_str.sd, NULL);
+	mutex_destroy(&(o_ctrl->ois_mutex));
 	CAM_MEM_FREE(o_ctrl);
 }
 
@@ -445,7 +390,6 @@ static int cam_ois_component_bind(struct device *dev,
 	struct platform_device         *pdev = to_platform_device(dev);
 	struct timespec64               ts_start, ts_end;
 	long                            microsec = 0;
-	int32_t                         i = 0; // xiaomi add
 
 	CAM_GET_TIMESTAMP(ts_start);
 
@@ -473,6 +417,7 @@ static int cam_ois_component_bind(struct device *dev,
 	o_ctrl->soc_info.soc_private = soc_private;
 	soc_private->power_info.dev  = &pdev->dev;
 	mutex_init(&(o_ctrl->ois_mutex));
+	INIT_LIST_HEAD(&(o_ctrl->read_buf_list));
 	rc = cam_ois_driver_soc_init(o_ctrl);
 	if (rc) {
 		CAM_ERR(CAM_OIS, "failed: soc init rc %d", rc);
@@ -490,23 +435,6 @@ static int cam_ois_component_bind(struct device *dev,
 	}
 	o_ctrl->bridge_intf.device_hdl = -1;
 
-	// xiaomi add begain
-	o_ctrl->fw_store.fw_count = 0;
-	for (i = 0; i < MAX_FW_COUNT; i++) {
-		o_ctrl->fw_store.fw_name[i] = NULL;
-		o_ctrl->fw_store.fw[i] = NULL;
-	}
-
-	INIT_LIST_HEAD(&(o_ctrl->i2c_parklens_data.list_head));
-	parklens_atomic_set(&(o_ctrl->parklens_ctrl.parklens_opcode),
-		ENTER_PARKLENS_WITH_POWERDOWN);
-	parklens_atomic_set(&(o_ctrl->parklens_ctrl.exit_result),
-		PARKLENS_ENTER);
-	parklens_atomic_set(&(o_ctrl->parklens_ctrl.parklens_state),
-		PARKLENS_INVALID);
-	o_ctrl->parklens_ctrl.parklens_thread = NULL;
-	// xiaomi add end
-
 	cam_sensor_module_add_i2c_device((void *) o_ctrl, CAM_SENSOR_OIS);
 
 	platform_set_drvdata(pdev, o_ctrl);
@@ -518,27 +446,13 @@ static int cam_ois_component_bind(struct device *dev,
 	CAM_GET_TIMESTAMP_DIFF_IN_MICRO(ts_start, ts_end, microsec);
 	cam_record_bind_latency(pdev->name, microsec);
 
-	CAM_INFO(CAM_OIS, "Component %s bound successfully", pdev->name); //xiaomi add
-	/* xiaomi add for cci debug */
-	rc = cam_cci_dev_create_debugfs_entry(o_ctrl->device_name,
-		o_ctrl->soc_info.index, CAM_OIS_NAME,
-		&o_ctrl->io_master_info, o_ctrl->io_master_info.cci_client->cci_i2c_master,
-		&o_ctrl->cci_debug);
-	if (rc) {
-		CAM_WARN(CAM_OIS, "debugfs creation failed");
-		rc = 0;
-	}
-	/* xiaomi add for cci debug */
-
-	/* xiaomi dev protection add*/
-	xm_cam_dev_init_dev_info(get_ois_xm_cam_dev_info(o_ctrl), XM_CAM_DEV_TYPE_OIS);
-	/* xiaomi dev protection add*/
-
+	CAM_DBG(CAM_OIS, "Component bound successfully");
 	return rc;
 unreg_subdev:
 	cam_unregister_subdev(&(o_ctrl->v4l2_dev_str));
 free_soc:
 	CAM_MEM_FREE(soc_private);
+	mutex_destroy(&(o_ctrl->ois_mutex));
 free_cci_client:
 	CAM_MEM_FREE(o_ctrl->io_master_info.cci_client);
 free_o_ctrl:
@@ -566,15 +480,10 @@ static void cam_ois_component_unbind(struct device *dev,
 	cam_ois_shutdown(o_ctrl);
 	mutex_unlock(&(o_ctrl->ois_mutex));
 	cam_unregister_subdev(&(o_ctrl->v4l2_dev_str));
-	/* xiaomi add for cci debug */
-	cam_cci_dev_remove_debugfs_entry((void *)o_ctrl->cci_debug);
-	/* xiaomi add for cci debug */
-	/* xiaomi dev protection add*/
-	xm_cam_dev_destroy_dev_info(get_ois_xm_cam_dev_info(o_ctrl));
-	/* xiaomi dev protection add*/
 	cam_sensor_util_release_resources(&(o_ctrl->io_master_info), soc_info);
 	platform_set_drvdata(pdev, NULL);
 	v4l2_set_subdevdata(&o_ctrl->v4l2_dev_str.sd, NULL);
+	mutex_destroy(&(o_ctrl->ois_mutex));
 	CAM_MEM_FREE(o_ctrl);
 }
 

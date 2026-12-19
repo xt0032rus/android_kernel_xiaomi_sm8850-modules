@@ -1,0 +1,484 @@
+{
+  "pass": true,
+  "scope": "normal make modules including modpost, not runtime testing",
+  "results": [
+    {
+      "directory": "mm-drivers/msm_ext_display",
+      "modules": [
+        {
+          "name": "msm_ext_display.ko",
+          "bytes": 227912,
+          "sha256": "b384d8a9e26580e165d7c4b1b246bb6c33032121adae1ee898cc55125dea8226"
+        }
+      ],
+      "read_only_sources": true
+    },
+    {
+      "directory": "mm-drivers/hfi_core",
+      "modules": [
+        {
+          "name": "msm_hfi_core.ko",
+          "bytes": 1796168,
+          "sha256": "124d255bedb21df96e20571aaeb518e1592791128dd93a4212bb823e5614af23"
+        }
+      ],
+      "read_only_sources": true
+    },
+    {
+      "directory": "mm-drivers/hw_fence",
+      "modules": [
+        {
+          "name": "msm_hw_fence.ko",
+          "bytes": 1775152,
+          "sha256": "84cbd391e97ce2a5dda713b82d1f4ed8ff08fd76634ca870062451c192bf7b75"
+        }
+      ],
+      "read_only_sources": true
+    },
+    {
+      "directory": "mm-drivers/sync_fence",
+      "modules": [
+        {
+          "name": "sync_fence.ko",
+          "bytes": 263656,
+          "sha256": "46c30a9d85ad20d025a0f7a6f2379b8722bb3f59912e96b844889eaa6b6abac5"
+        }
+      ],
+      "read_only_sources": true
+    },
+    {
+      "directory": "audio-kernel",
+      "modules": [
+        {
+          "name": "adsp_loader_dlkm.ko",
+          "bytes": 233872,
+          "sha256": "1fb89534f3f08e9262dfcee83202b79438fad503be0985d8d2aae2c90ebb322a"
+        },
+        {
+          "name": "audio_pkt_dlkm.ko",
+          "bytes": 277224,
+          "sha256": "291b0bdddc372292784ae28622dd9343ef00450ebe52ba359ef433a60b90e5f3"
+        },
+        {
+          "name": "audio_prm_dlkm.ko",
+          "bytes": 233192,
+          "sha256": "1c3ed4fcc3e59cb5aa6955c8082ca246834518e18f262cfff331aa29ea3a274f"
+        },
+        {
+          "name": "audpkt_ion_dlkm.ko",
+          "bytes": 259120,
+          "sha256": "77ff449d731041cb1e287f4c87133fc414ecb5dcfc5caeac969386c3ea8a81ef"
+        },
+        {
+          "name": "gpr_dlkm.ko",
+          "bytes": 248856,
+          "sha256": "9d8d23b93d60071456d7d3093dc929be033ffdbd25644d49b3e53d0f3a42c5ce"
+        },
+        {
+          "name": "hdmi_dlkm.ko",
+          "bytes": 288280,
+          "sha256": "7bd3a1a1402f4f94a178acb61d513e103a480b536228ce162503d280f792fc14"
+        },
+        {
+          "name": "lpass_bt_swr_dlkm.ko",
+          "bytes": 235832,
+          "sha256": "976d7f78076a4f4a45c9e0f9037c53f03b01e551609a3556b85e0d7c197b9777"
+        },
+        {
+          "name": "lpass_cdc_dlkm.ko",
+          "bytes": 897616,
+          "sha256": "6421c8f408a0206021e4e49de9348183aa40919178ed40aceabc23fadcc9260a"
+        },
+        {
+          "name": "lpass_cdc_rx_macro_dlkm.ko",
+          "bytes": 533840,
+          "sha256": "81df5c06879fc8532c1f813ea6807532642236894a3b0ac34a173945d09be40e"
+        },
+        {
+          "name": "lpass_cdc_tx_macro_dlkm.ko",
+          "bytes": 413720,
+          "sha256": "967f49f73dd86afffeea42d5d415a909c5a0e5b6e9ffeacc53758ee9ee77a645"
+        },
+        {
+          "name": "lpass_cdc_va_macro_dlkm.ko",
+          "bytes": 450752,
+          "sha256": "a62a46ae02d052f9428c06f027101f610d953e33bac6662f28717e657d0f3e4c"
+        },
+        {
+          "name": "lpass_cdc_wsa2_macro_dlkm.ko",
+          "bytes": 532488,
+          "sha256": "4252c0fa1331ab7d0e17a5e4edbedd13b5d0efe99b78aede3fd3a77b48b61d59"
+        },
+        {
+          "name": "lpass_cdc_wsa_macro_dlkm.ko",
+          "bytes": 527288,
+          "sha256": "83a78744fd2fe73b34eff20c8cac2c6f675434d86aa206294da48f985760896e"
+        },
+        {
+          "name": "machine_dlkm.ko",
+          "bytes": 703808,
+          "sha256": "3b090ca53c545b9b6b8686d22bffdd84ef4740e0556aa3893f7941e469f50b9e"
+        },
+        {
+          "name": "mbhc_dlkm.ko",
+          "bytes": 578704,
+          "sha256": "c4f11d27a8e3d3fdb64114ffe7707cad883f02d2e6d49c27478a6edf20afa202"
+        },
+        {
+          "name": "pinctrl_lpi_dlkm.ko",
+          "bytes": 275328,
+          "sha256": "18674e6e4d914c6d87fe9bfa4281927361a86fb1a7a737b0e1ff3599f2599080"
+        },
+        {
+          "name": "q6_dlkm.ko",
+          "bytes": 113520,
+          "sha256": "b2901ff8ff51055cd0e9905337bda5a67722bb30b023ad6a3514af14332beb5e"
+        },
+        {
+          "name": "q6_notifier_dlkm.ko",
+          "bytes": 248520,
+          "sha256": "0d4b75406cc4e45e401621339691a10871ef85af338a5973e07ea204d505e598"
+        },
+        {
+          "name": "q6_pdr_dlkm.ko",
+          "bytes": 107248,
+          "sha256": "0b9d15258308e043d9303bb8d177838a61ab4b6ddeb8c882469700fd694224eb"
+        },
+        {
+          "name": "sdca_registers_dlkm.ko",
+          "bytes": 253648,
+          "sha256": "94c78c8758a191548fd0e086587b386dbd06200451265ca56d7f7370756aeb1a"
+        },
+        {
+          "name": "snd_event_dlkm.ko",
+          "bytes": 220808,
+          "sha256": "cbd6648ae2c2a8bfd35190843da840a1e0ebd3365d90e15a9742ea84632bb248"
+        },
+        {
+          "name": "spf_core_dlkm.ko",
+          "bytes": 238288,
+          "sha256": "ea1408d824aab8df52ce0891060debc916d7ed415d49dcd296fbbb6e9b515883"
+        },
+        {
+          "name": "stub_dlkm.ko",
+          "bytes": 233416,
+          "sha256": "eb16fa1ad7c8ee9cd9d265984ed69b66c054c493bb11c0fdec20ea75cad97928"
+        },
+        {
+          "name": "swr_ctrl_dlkm.ko",
+          "bytes": 457320,
+          "sha256": "f66ab70b16aca02d9dfe74af4cb18e5e19033a6d65bc61eb2d8187a70a3a375d"
+        },
+        {
+          "name": "swr_dlkm.ko",
+          "bytes": 382496,
+          "sha256": "6f24fea753b9d6d6a9631ff92d81e2c50d433e2b79c974e33f75f67ffc93000d"
+        },
+        {
+          "name": "swr_haptics_dlkm.ko",
+          "bytes": 329832,
+          "sha256": "369c88e3e6f322d1492c0651c79754e545327fbfac81f01a18b745214e2e47bc"
+        },
+        {
+          "name": "wcd9378_dlkm.ko",
+          "bytes": 1124048,
+          "sha256": "cb1db9a0cb80e18c9bfaae64a5f6b23b61981055be8fe95c58cdda8e6211fb3f"
+        },
+        {
+          "name": "wcd937x_dlkm.ko",
+          "bytes": 788904,
+          "sha256": "2436b33e3efef196cf6c370629eea487d7af103e282ec56bc658bab6c37155de"
+        },
+        {
+          "name": "wcd939x_dlkm.ko",
+          "bytes": 1107736,
+          "sha256": "a11692a075ca1405b092d4052906e350578ed23287fc7210db8736b7c63cd035"
+        },
+        {
+          "name": "wcd939x_slave_dlkm.ko",
+          "bytes": 230392,
+          "sha256": "d2d007a7aadbf17c05c42404d5b0f0e91933266099c73d56abd600371146bdaf"
+        },
+        {
+          "name": "wcd9xxx_dlkm.ko",
+          "bytes": 503216,
+          "sha256": "1673a81d79bd896003aea071512ffda4a54242719699871fb5a6cf8e1c8df6b8"
+        },
+        {
+          "name": "wcd_core_dlkm.ko",
+          "bytes": 671240,
+          "sha256": "d2647ea7eb65339eae965d8e07c71fe6e2b23b546e0656784a65995affe9b848"
+        },
+        {
+          "name": "wsa883x_dlkm.ko",
+          "bytes": 519568,
+          "sha256": "bb49abb7c8621e01109f2f2eeba7f42d0f0f0be8db223eb79cdf099b89ae5ca7"
+        },
+        {
+          "name": "wsa884x_dlkm.ko",
+          "bytes": 583432,
+          "sha256": "9b65601b1173d769bdd6bdc2e887cc3aa3d0bdeee2e2b8a45f476d4cfb7d25a8"
+        }
+      ],
+      "read_only_sources": true
+    },
+    {
+      "directory": "dsp-kernel",
+      "modules": [
+        {
+          "name": "frpc-adsprpc.ko",
+          "bytes": 1467024,
+          "sha256": "238824fa9137c21b9780727fa16010af6f2895918a34f2a4d8b6f70c4ffb0d02"
+        }
+      ],
+      "read_only_sources": true
+    },
+    {
+      "directory": "mmrm-driver",
+      "modules": [
+        {
+          "name": "msm-mmrm.ko",
+          "bytes": 819856,
+          "sha256": "0b9522a4103c39fd4faa775a1b628c26bf6b3dad94f6e2427739691014402373"
+        }
+      ],
+      "read_only_sources": true
+    },
+    {
+      "directory": "datarmnet-ext/shs",
+      "modules": [
+        {
+          "name": "rmnet_shs.ko",
+          "bytes": 2508328,
+          "sha256": "61359310bcaddcf06521fc3487a8d448df1bbaee41d86a0a161ed5b028bd9ec1"
+        }
+      ],
+      "read_only_sources": true
+    },
+    {
+      "directory": "datarmnet-ext/perf",
+      "modules": [
+        {
+          "name": "rmnet_perf.ko",
+          "bytes": 891080,
+          "sha256": "f1f355351fcdbdf5ba04d9bbe4ebe8b5e1d05406ea7bff16b80aad0cb8de3dd6"
+        }
+      ],
+      "read_only_sources": true
+    },
+    {
+      "directory": "data-kernel/drivers/smem-mailbox",
+      "modules": [
+        {
+          "name": "smem-mailbox.ko",
+          "bytes": 320880,
+          "sha256": "bc52783ef98d3f001b420eef8279cd3d80d2b617752324359d358d066993f79b"
+        }
+      ],
+      "read_only_sources": true
+    },
+    {
+      "directory": "nxp/opensource/driver",
+      "modules": [
+        {
+          "name": "nxp-nci.ko",
+          "bytes": 905832,
+          "sha256": "353deb83aa58f5ec8c9866ebc52bb09383ff20d8c34c4eaa51800c148ad24949"
+        }
+      ],
+      "read_only_sources": true
+    },
+    {
+      "directory": "synx-kernel",
+      "modules": [
+        {
+          "name": "ipclite.ko",
+          "bytes": 466384,
+          "sha256": "f0c7820b4a9a084aa07d021f17b9d9f4c38e2c484daa96b13e093833c8a89240"
+        },
+        {
+          "name": "synx-driver.ko",
+          "bytes": 1570616,
+          "sha256": "c97cf9f2b35b2f76b78a4bee9fd81d76e48ba349dcfd70bb2ebc2333b501411c"
+        }
+      ],
+      "read_only_sources": true
+    },
+    {
+      "directory": "datarmnet-ext/mem",
+      "modules": [
+        {
+          "name": "rmnet_mem.ko",
+          "bytes": 770888,
+          "sha256": "674f2f9fb709a82d2c03e35b59fdb06adf15e9869ecf4f8f7b3edde70883e0ff"
+        }
+      ],
+      "read_only_sources": true
+    },
+    {
+      "directory": "dataipa",
+      "modules": [
+        {
+          "name": "gsim.ko",
+          "bytes": 1422432,
+          "sha256": "64ee5eaeaf0563d116dd9beecb53ab75d713f61f34753fc97dca3df9f827d52f"
+        },
+        {
+          "name": "ipam.ko",
+          "bytes": 23466104,
+          "sha256": "c47be94493f74565e3526654d0fb9e9a66c56c2a244d1ec44ccd1f800f208e9e"
+        }
+      ],
+      "read_only_sources": true
+    },
+    {
+      "directory": "datarmnet",
+      "modules": [
+        {
+          "name": "rmnet_core.ko",
+          "bytes": 4435984,
+          "sha256": "e07fc42ff2bc897cfa1b6a391b1548ebc56247b35c5a8350230b98cdea44d49c"
+        },
+        {
+          "name": "rmnet_ctl.ko",
+          "bytes": 434824,
+          "sha256": "278cbe2d3ec937150cc23a8e3b5537492a672992c994fc692a35b33fce5ffdd8"
+        }
+      ],
+      "read_only_sources": true
+    },
+    {
+      "directory": "graphics-kernel",
+      "modules": [
+        {
+          "name": "msm_kgsl.ko",
+          "bytes": 22121232,
+          "sha256": "f44e816cd94ca0ba99226f0880beb67f3c0db5ad667611b71b5cde519b6d3bc1"
+        }
+      ],
+      "read_only_sources": true
+    },
+    {
+      "directory": "wlan/platform",
+      "modules": [
+        {
+          "name": "cnss2.ko",
+          "bytes": 3755616,
+          "sha256": "711f6753c7b64f77892e39247daef84e2aaebff5c8b8cdd94ef29a7c55cba090"
+        },
+        {
+          "name": "cnss_nl.ko",
+          "bytes": 288264,
+          "sha256": "4254681bc55cda761542f0b54aa4925ea8af8158b48edeb1c6ff85af7d3eede3"
+        },
+        {
+          "name": "cnss_plat_ipc_qmi_svc.ko",
+          "bytes": 267208,
+          "sha256": "6c8aa7a52c3f1822d367bd296e8c57ac134b34ef7cc04a95aac1bc8791a0956e"
+        },
+        {
+          "name": "cnss_prealloc.ko",
+          "bytes": 254576,
+          "sha256": "82c8ebd0297af3579e35ec80eaaa7ca046dbce10188d7d90dd7b56d6e78ccea4"
+        },
+        {
+          "name": "cnss_utils.ko",
+          "bytes": 353288,
+          "sha256": "8726d56481300ad0be6611be88cfd72acd083c4e6b424f0cb56de0377be58ed6"
+        },
+        {
+          "name": "wlan_firmware_service.ko",
+          "bytes": 310968,
+          "sha256": "32aba3d4ca3713f61b10809c857b7e44bb22daf30deedb10179d8fd9d67ad955"
+        }
+      ],
+      "read_only_sources": true
+    },
+    {
+      "directory": "bt-kernel",
+      "modules": [
+        {
+          "name": "bt_fm_swr.ko",
+          "bytes": 392792,
+          "sha256": "e3c8a8fa239049ae59e45798fabf9613e8832b725f1e874dbebac48688d6fead"
+        },
+        {
+          "name": "btfmcodec.ko",
+          "bytes": 800272,
+          "sha256": "22b50598a78729ec009eca29c277c38215e521a03d004ce2518709e001f06899"
+        },
+        {
+          "name": "btpower.ko",
+          "bytes": 484104,
+          "sha256": "c63d1fbb3468c48db64ad7ba960d1e2f13bce6804d66d4a28bd73eee959c5c25"
+        }
+      ],
+      "read_only_sources": true
+    },
+    {
+      "directory": "eva-kernel",
+      "modules": [
+        {
+          "name": "msm-eva.ko",
+          "bytes": 5481200,
+          "sha256": "8a030f12ae015107c8fdbdee50a593c2ed72687e423341eb0712af80a6d1c1f9"
+        }
+      ],
+      "read_only_sources": true
+    },
+    {
+      "directory": "securemsm-kernel",
+      "modules": [
+        {
+          "name": "hdcp_qseecom_dlkm.ko",
+          "bytes": 504496,
+          "sha256": "33137618b7df980020fc44b5fcb07459343cc698f59b0c9527a10a101754c649"
+        },
+        {
+          "name": "smcinvoke_dlkm.ko",
+          "bytes": 693056,
+          "sha256": "2f489e5a09a5c19d964b6230b8d669c1e3961db095d615ec5abdb30b73ec66dd"
+        },
+        {
+          "name": "smmu_proxy_dlkm.ko",
+          "bytes": 352176,
+          "sha256": "db9e7506d3b8f082a8971b8b0002d3d7e9680557b5127c6730d6b904d52d41e2"
+        }
+      ],
+      "read_only_sources": true
+    },
+    {
+      "directory": "display-drivers",
+      "modules": [
+        {
+          "name": "msm_drm.ko",
+          "bytes": 44640144,
+          "sha256": "ca9b05a8378c336fcc98f4adec2723927240711a26f2a0396fcf30cedb1fc1e4"
+        }
+      ],
+      "read_only_sources": true
+    },
+    {
+      "directory": "wlan/qcacld-3.0",
+      "modules": [
+        {
+          "name": "qca_cld3_peach_v2.ko",
+          "bytes": 416959912,
+          "sha256": "aaba4c91dbd09f4637407fb6e6317039676286a7029735ab01bcff320091cadb"
+        }
+      ],
+      "read_only_sources": true
+    },
+    {
+      "directory": "camera-kernel",
+      "modules": [
+        {
+          "name": "camera.ko",
+          "bytes": 33516896,
+          "sha256": "ea1a12211af8551e78a97f41446d5cb81a7f04f6d75c7c288ce06627d55a0217"
+        }
+      ],
+      "read_only_sources": true
+    }
+  ]
+}

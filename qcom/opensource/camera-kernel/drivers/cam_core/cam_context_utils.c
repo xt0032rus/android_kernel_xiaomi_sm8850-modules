@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2024, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/debugfs.h>
@@ -44,6 +44,7 @@ static void cam_context_free_mem_hw_entries(struct cam_context *ctx)
 		for (i = 0; i < ctx->req_size; i++) {
 			CAM_MEM_FREE(ctx->out_map_entries[i]);
 			ctx->out_map_entries[i] = NULL;
+			ctx->req_list[i].out_map_entries = NULL;
 		}
 
 		CAM_MEM_FREE(ctx->out_map_entries);
@@ -54,6 +55,7 @@ static void cam_context_free_mem_hw_entries(struct cam_context *ctx)
 		for (i = 0; i < ctx->req_size; i++) {
 			CAM_MEM_FREE(ctx->in_map_entries[i]);
 			ctx->in_map_entries[i] = NULL;
+			ctx->req_list[i].in_map_entries = NULL;
 		}
 
 		CAM_MEM_FREE(ctx->in_map_entries);
@@ -64,6 +66,7 @@ static void cam_context_free_mem_hw_entries(struct cam_context *ctx)
 		for (i = 0; i < ctx->req_size; i++) {
 			CAM_MEM_FREE(ctx->hw_update_entry[i]);
 			ctx->hw_update_entry[i] = NULL;
+			ctx->req_list[i].hw_update_entries = NULL;
 		}
 
 		CAM_MEM_FREE(ctx->hw_update_entry);
@@ -171,6 +174,7 @@ int cam_context_buf_done_from_hw(struct cam_context *ctx,
 	void *done_event_data, uint32_t evt_id)
 {
 	int j, result, rc;
+	bool found = false;
 	struct cam_ctx_request *req;
 	struct cam_hw_done_event_data *done =
 		(struct cam_hw_done_event_data *)done_event_data;
@@ -191,33 +195,53 @@ int cam_context_buf_done_from_hw(struct cam_context *ctx,
 		spin_unlock(&ctx->lock);
 		return -EIO;
 	}
-	req = list_first_entry(&ctx->active_req_list,
-		struct cam_ctx_request, list);
+
+	/*
+	 * In flush usecase, the pending req will be returned directly and
+	 * the FW pending req will be returned earlier than processing req,
+	 * then the out of order buf done event will be received in driver,
+	 * but driver can't drop this buf done event since userland needs
+	 * this cancelled buf done event to clean the pending req.
+	 */
+	if (evt_id == CAM_CTX_EVT_ID_CANCEL) {
+		list_for_each_entry(req, &ctx->active_req_list, list) {
+			if (done->request_id == req->request_id) {
+				found = true;
+				break;
+			}
+		}
+
+		if (!found) {
+			CAM_ERR(CAM_CTXT,
+				"[%s][%d] cancel req[%lld] not found in active list",
+				ctx->dev_name, ctx->ctx_id, done->request_id);
+				spin_unlock(&ctx->lock);
+				return -EINVAL;
+		}
+	} else {
+		req = list_first_entry(&ctx->active_req_list,
+			struct cam_ctx_request, list);
+
+		if (done->request_id != req->request_id) {
+			CAM_ERR(CAM_CTXT,
+				"[%s][%d] mismatch: done req[%lld], active req[%lld]",
+				ctx->dev_name, ctx->ctx_id,
+				done->request_id, req->request_id);
+			spin_unlock(&ctx->lock);
+			return -EIO;
+		}
+	}
 
 	trace_cam_buf_done("UTILS", ctx, req);
-
-	if (done->request_id != req->request_id) {
-		CAM_ERR(CAM_CTXT,
-			"[%s][%d] mismatch: done req[%lld], active req[%lld]",
-			ctx->dev_name, ctx->ctx_id,
-			done->request_id, req->request_id);
-		spin_unlock(&ctx->lock);
-		return -EIO;
-	}
 
 	if (!req->num_out_map_entries) {
 		CAM_DBG(CAM_CTXT, "[%s][%d] no output fence to signal",
 			ctx->dev_name, ctx->ctx_id);
 		list_del_init(&req->list);
-		cam_smmu_buffer_tracker_putref(&req->buf_tracker);
-		if (req->packet) {
-			cam_common_mem_free(req->packet);
-			req->packet = NULL;
-		}
-		req->ctx = NULL;
-		list_add_tail(&req->list, &ctx->free_req_list);
 		spin_unlock(&ctx->lock);
-		return -EIO;
+		cam_smmu_buffer_tracker_putref(&req->buf_tracker);
+		rc = -EIO;
+		goto clean_up;
 	}
 
 	/*
@@ -265,6 +289,7 @@ int cam_context_buf_done_from_hw(struct cam_context *ctx,
 
 	cam_cpas_notify_event(ctx->ctx_id_string, req->request_id);
 
+clean_up:
 	if (req->packet) {
 		cam_common_mem_free(req->packet);
 		req->packet = NULL;
@@ -279,7 +304,7 @@ int cam_context_buf_done_from_hw(struct cam_context *ctx,
 	list_add_tail(&req->list, &ctx->free_req_list);
 	spin_unlock(&ctx->lock);
 
-	return 0;
+	return rc;
 }
 
 static int cam_context_apply_req_to_hw(struct cam_ctx_request *req,
@@ -572,6 +597,13 @@ int32_t cam_context_prepare_dev_to_hw(struct cam_context *ctx,
 	req->num_out_acked          = 0;
 	req->flushed                = 0;
 	atomic_set(&req->num_in_acked, 0);
+
+	if (!req->hw_update_entries || !req->in_map_entries || !req->out_map_entries) {
+		CAM_ERR(CAM_CTXT,"[%s][%d] Request entries freed, ctx may have been released",
+			ctx->dev_name, ctx->ctx_id);
+		rc = -EINVAL;
+		goto free_req;
+	}
 
 	remain_len = cam_context_parse_config_cmd(ctx, cmd, &packet);
 	if (IS_ERR_OR_NULL(packet)) {
@@ -1864,8 +1896,9 @@ size_t cam_context_parse_config_cmd(struct cam_context *ctx, struct cam_config_d
 
 	packet_len = len - (size_t)cmd->offset;
 	rc = cam_packet_util_copy_pkt_to_kmd(packet_u, packet, packet_len);
-	if (rc) {
-		CAM_ERR(CAM_CTXT, "Copying packet to KMD failed");
+	if (rc || (!(*packet))) {
+		CAM_ERR(CAM_CTXT, "Copying packet to KMD failed or packet is NULL");
+		rc = -EINVAL;
 		goto put_cpu_buf;
 	}
 

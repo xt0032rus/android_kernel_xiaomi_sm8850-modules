@@ -263,8 +263,7 @@ struct cam_iommu_handle {
 #define CAM_PACKET_DEV_LRME                     17
 #define CAM_PACKET_DEV_TFE                      18
 #define CAM_PACKET_DEV_OPE                      19
-#define CAM_PACKET_DEV_ZOOM                     20   //xiaomi add
-#define CAM_PACKET_DEV_MAX                      21
+#define CAM_PACKET_DEV_MAX                      20
 
 /* Register base type */
 #define CAM_REG_DUMP_BASE_TYPE_ISP_LEFT         1

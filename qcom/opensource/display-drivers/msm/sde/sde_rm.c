@@ -748,6 +748,7 @@ static int _sde_rm_hw_blk_create(
 
 	hw_mdp = rm->hw_mdp;
 
+	pr_info("MYRON_R21 stage=rm_block phase=enter type=%d id=%u rc=0\n", type, id);
 	switch (type) {
 	case SDE_HW_BLK_LM:
 		hw = sde_hw_lm_init(id, mmio, cat);
@@ -793,18 +794,22 @@ static int _sde_rm_hw_blk_create(
 	case SDE_HW_BLK_MAX:
 	default:
 		SDE_ERROR("unsupported block type %d\n", type);
+		pr_info("MYRON_R21 stage=rm_block phase=unsupported type=%d id=%u rc=%d\n", type, id, -EINVAL);
 		return -EINVAL;
 	}
 
+	pr_info("MYRON_R21 stage=rm_block phase=return type=%d id=%u rc=%ld null=%d\n", type, id, IS_ERR(hw) ? PTR_ERR(hw) : 0L, !hw);
 	if (IS_ERR_OR_NULL(hw)) {
 		SDE_ERROR("failed hw object creation: type %d, err %ld\n",
 				type, PTR_ERR(hw));
+		pr_info("MYRON_R21 stage=rm_block phase=failure type=%d id=%u rc=%d point=constructor\n", type, id, -EFAULT);
 		return -EFAULT;
 	}
 
 	blk = kzalloc(sizeof(*blk), GFP_KERNEL);
 	if (!blk) {
 		_sde_rm_hw_destroy(type, hw);
+		pr_info("MYRON_R21 stage=rm_block phase=failure type=%d id=%u rc=%d point=allocation\n", type, id, -ENOMEM);
 		return -ENOMEM;
 	}
 
@@ -821,10 +826,12 @@ static int _sde_rm_hw_blk_create(
 		rc = sde_vbif_clk_register(sde_kms, &clk_client);
 		if (rc) {
 			SDE_ERROR("failed to register vbif client %d\n", clk_client.clk_ctrl);
+			pr_info("MYRON_R21 stage=rm_block phase=failure type=%d id=%u rc=%d point=vbif_register\n", type, id, -EFAULT);
 			return -EFAULT;
 		}
 	}
 
+	pr_info("MYRON_R21 stage=rm_block phase=registered type=%d id=%u rc=0\n", type, id);
 	return 0;
 }
 
@@ -840,8 +847,13 @@ static int _init_hw_fences(struct sde_rm *rm, bool use_ipcc, bool use_soccp,
 
 		if (sde_kms->aspace[MSM_SMMU_DOMAIN_UNSECURE] &&
 				sde_kms->aspace[MSM_SMMU_DOMAIN_UNSECURE]->mmu) {
-			if (sde_hw_fence_init(ctl, sde_kms, use_ipcc, use_soccp,
-					sde_kms->aspace[MSM_SMMU_DOMAIN_UNSECURE]->mmu)) {
+			int r21_hw_fence_rc;
+
+			pr_info("MYRON_R21 stage=hw_fence_ctl phase=enter type=%d id=%u rc=0\n", SDE_HW_BLK_CTL, ctl->idx);
+			r21_hw_fence_rc = sde_hw_fence_init(ctl, sde_kms, use_ipcc, use_soccp,
+					sde_kms->aspace[MSM_SMMU_DOMAIN_UNSECURE]->mmu);
+			pr_info("MYRON_R21 stage=hw_fence_ctl phase=return type=%d id=%u rc=%d\n", SDE_HW_BLK_CTL, ctl->idx, r21_hw_fence_rc);
+			if (r21_hw_fence_rc) {
 				SDE_DEBUG("failed to init hw_fence idx:%d\n", ctl->idx);
 				ret = -EINVAL;
 				break;
@@ -947,8 +959,14 @@ static int _sde_rm_hw_blk_create_new(struct sde_rm *rm,
 	}
 
 	if (cat->hw_fence_rev) {
-		if (_init_hw_fences(rm, test_bit(SDE_FEATURE_HW_FENCE_IPCC, cat->features),
-				cat->soccp_ph ? true : false, sde_kms)) {
+		int r21_hw_fences_rc;
+
+		pr_info("MYRON_R21 stage=hw_fences phase=enter type=-1 id=-1 rc=0\n");
+		r21_hw_fences_rc = _init_hw_fences(rm,
+				test_bit(SDE_FEATURE_HW_FENCE_IPCC, cat->features),
+				cat->soccp_ph ? true : false, sde_kms);
+		pr_info("MYRON_R21 stage=hw_fences phase=return type=-1 id=-1 rc=%d\n", r21_hw_fences_rc);
+		if (r21_hw_fences_rc) {
 			SDE_INFO("failed to init hw-fences, disabling hw-fences\n");
 			cat->hw_fence_rev = 0;
 		}
@@ -1043,8 +1061,10 @@ int sde_rm_init(struct sde_rm *rm)
 	int i, rc = 0;
 	enum sde_hw_blk_type type;
 
+	pr_info("MYRON_R21 stage=rm_init phase=enter type=-1 id=-1 rc=0\n");
 	if (!rm || !cat || !mmio || !dev) {
 		SDE_ERROR("invalid input params\n");
+		pr_info("MYRON_R21 stage=rm_init phase=return type=-1 id=-1 rc=%d\n", -EINVAL);
 		return -EINVAL;
 	}
 
@@ -1067,7 +1087,9 @@ int sde_rm_init(struct sde_rm *rm)
 		rm->topology_tbl = g_top_table;
 
 	/* Some of the sub-blocks require an mdptop to be created */
+	pr_info("MYRON_R21 stage=rm_mdptop phase=enter type=%d id=%u rc=0\n", SDE_HW_BLK_TOP, MDP_TOP);
 	rm->hw_mdp = sde_hw_mdptop_init(MDP_TOP, mmio, cat);
+	pr_info("MYRON_R21 stage=rm_mdptop phase=return type=%d id=%u rc=%ld null=%d\n", SDE_HW_BLK_TOP, MDP_TOP, IS_ERR(rm->hw_mdp) ? PTR_ERR(rm->hw_mdp) : 0L, !rm->hw_mdp);
 	if (IS_ERR_OR_NULL(rm->hw_mdp)) {
 		rc = PTR_ERR(rm->hw_mdp);
 		rm->hw_mdp = NULL;
@@ -1105,12 +1127,15 @@ int sde_rm_init(struct sde_rm *rm)
 	}
 
 	rc = _sde_rm_hw_blk_create_new(rm, cat, mmio, sde_kms);
-	if (!rc)
+	if (!rc) {
+		pr_info("MYRON_R21 stage=rm_init phase=return type=-1 id=-1 rc=%d\n", rc);
 		return 0;
+	}
 
 fail:
 	sde_rm_destroy(rm);
 
+	pr_info("MYRON_R21 stage=rm_init phase=failure type=-1 id=-1 rc=%d\n", rc);
 	return rc;
 }
 
@@ -2417,6 +2442,7 @@ static int _sde_rm_get_hw_blk_for_cont_splash(struct sde_rm *rm,
 	struct sde_kms *sde_kms;
 	struct sde_hw_mixer *mixer;
 	size_t pipes_per_lm, pipe_count;
+	bool r21_active_status;
 
 	if (!rm || !ctl || !splash_display) {
 		SDE_ERROR("invalid input parameters\n");
@@ -2437,19 +2463,27 @@ static int _sde_rm_get_hw_blk_for_cont_splash(struct sde_rm *rm,
 			// reset bordercolor from previous LM
 			splash_display->pipe_info.bordercolor = false;
 
-			if (ctl->ops.get_staged_sspp[ctl->hw.disp_op])
+			if (ctl->ops.get_staged_sspp[ctl->hw.disp_op]) {
+				pr_info("MYRON_R21 stage=ctl_staged_sspp phase=enter type=%d id=%u rc=0 lm=%u\n", SDE_HW_BLK_CTL, ctl->idx, iter_lm.blk->id);
 				pipes_per_lm = ctl->ops.get_staged_sspp[ctl->hw.disp_op](
 					ctl, iter_lm.blk->id, &splash_display->pipe_info);
+				pr_info("MYRON_R21 stage=ctl_staged_sspp phase=return type=%d id=%u rc=0 lm=%u pipes=%zu\n", SDE_HW_BLK_CTL, ctl->idx, iter_lm.blk->id, pipes_per_lm);
+			}
 
 			if (mixer->ops.get_staged_sspp[mixer->hw.disp_op] &&
 				ctl->ops.get_active_lms[ctl->hw.disp_op]) {
+				pr_info("MYRON_R21 stage=ctl_active_lms phase=enter type=%d id=%u rc=0 lm=%u\n", SDE_HW_BLK_CTL, ctl->idx, iter_lm.blk->id);
 				pipes_per_lm =
 					BIT(iter_lm.blk->id - LM_0) &
 					ctl->ops.get_active_lms[ctl->hw.disp_op](ctl);
-				if (pipes_per_lm)
+				pr_info("MYRON_R21 stage=ctl_active_lms phase=return type=%d id=%u rc=0 lm=%u selected=%zu\n", SDE_HW_BLK_CTL, ctl->idx, iter_lm.blk->id, pipes_per_lm);
+				if (pipes_per_lm) {
+					pr_info("MYRON_R21 stage=lm_staged_sspp phase=enter type=%d id=%u rc=0\n", SDE_HW_BLK_LM, iter_lm.blk->id);
 					pipe_count = mixer->ops.get_staged_sspp[
 						mixer->hw.disp_op](mixer,
 						iter_lm.blk->id, &splash_display->pipe_info);
+					pr_info("MYRON_R21 stage=lm_staged_sspp phase=return type=%d id=%u rc=0 pipes=%zu\n", SDE_HW_BLK_LM, iter_lm.blk->id, pipe_count);
+				}
 			}
 
 			if (pipes_per_lm || splash_display->pipe_info.bordercolor) {
@@ -2462,18 +2496,24 @@ static int _sde_rm_get_hw_blk_for_cont_splash(struct sde_rm *rm,
 		}
 	}
 
-	if (ctl->ops.get_active_pipes[ctl->hw.disp_op])
+	if (ctl->ops.get_active_pipes[ctl->hw.disp_op]) {
+		pr_info("MYRON_R21 stage=ctl_active_pipes phase=enter type=%d id=%u rc=0\n", SDE_HW_BLK_CTL, ctl->idx);
 		active_pipes_mask = ctl->ops.get_active_pipes[ctl->hw.disp_op](ctl);
+		pr_info("MYRON_R21 stage=ctl_active_pipes phase=return type=%d id=%u rc=0 mask=%x\n", SDE_HW_BLK_CTL, ctl->idx, active_pipes_mask);
+	}
 
 	if (_sde_rm_update_active_only_pipes(splash_display, active_pipes_mask))
 		return 0;
 
 	while (_sde_rm_get_hw_locked(rm, &iter_dsc, true)) {
-		if (ctl->ops.read_active_status[ctl->hw.disp_op] &&
-				!(ctl->ops.read_active_status[ctl->hw.disp_op](ctl,
-					SDE_HW_BLK_DSC,
-					iter_dsc.blk->id)))
-			continue;
+		if (ctl->ops.read_active_status[ctl->hw.disp_op]) {
+			pr_info("MYRON_R21 stage=ctl_dsc_active phase=enter type=%d id=%u rc=0 dsc=%u\n", SDE_HW_BLK_CTL, ctl->idx, iter_dsc.blk->id);
+			r21_active_status = ctl->ops.read_active_status[ctl->hw.disp_op](ctl,
+					SDE_HW_BLK_DSC, iter_dsc.blk->id);
+			pr_info("MYRON_R21 stage=ctl_dsc_active phase=return type=%d id=%u rc=0 dsc=%u active=%d\n", SDE_HW_BLK_CTL, ctl->idx, iter_dsc.blk->id, r21_active_status);
+			if (!r21_active_status)
+				continue;
+		}
 
 		splash_display->dsc_ids[splash_display->dsc_cnt++] =
 				iter_dsc.blk->id;
@@ -2530,7 +2570,9 @@ int sde_rm_cont_splash_res_init(struct msm_drm_private *priv,
 			return 0;
 		}
 
+		pr_info("MYRON_R21 stage=ctl_intf phase=enter type=%d id=%u rc=0\n", SDE_HW_BLK_CTL, ctl->idx);
 		intf_sel = ctl->ops.get_ctl_intf[ctl->hw.disp_op](ctl);
+		pr_info("MYRON_R21 stage=ctl_intf phase=return type=%d id=%u rc=0 intf=%u\n", SDE_HW_BLK_CTL, ctl->idx, intf_sel);
 		if (intf_sel) {
 			splash_display =
 				&splash_data->splash_display[index ? 1 : 0];

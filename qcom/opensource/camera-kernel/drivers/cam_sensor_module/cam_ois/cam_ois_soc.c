@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/of.h>
@@ -80,10 +80,6 @@ end:
 	INIT_LIST_HEAD(&(o_ctrl->i2c_fw_version_data.list_head));
 	INIT_LIST_HEAD(&(o_ctrl->i2c_mode_data.list_head));
 	INIT_LIST_HEAD(&(o_ctrl->i2c_time_data.list_head));
-	INIT_LIST_HEAD(&(o_ctrl->read_buf_list));
-	mutex_init(&(o_ctrl->read_buf_lock));
-	INIT_LIST_HEAD(&(o_ctrl->i2c_postinit_data.list_head)); // xiaomi add
-	INIT_LIST_HEAD(&(o_ctrl->i2c_motion_data.list_head)); // xiaomi add
 
 	return rc;
 }

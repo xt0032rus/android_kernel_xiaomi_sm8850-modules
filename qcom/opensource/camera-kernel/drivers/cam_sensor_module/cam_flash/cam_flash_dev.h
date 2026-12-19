@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2025, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef _CAM_FLASH_DEV_H_
@@ -20,13 +20,11 @@
 #include <media/cam_sensor.h>
 #include <media/cam_req_mgr.h>
 
-#if IS_REACHABLE(CONFIG_LEDS_QPNP_FLASH_V2)
+#if IS_REACHABLE(CONFIG_LEDS_QPNP_FLASH_V2) || IS_REACHABLE(CONFIG_BACKLIGHT_QCOM_SPMI_WLED)
 #include <linux/leds-qpnp-flash.h>
-#elif IS_REACHABLE(CONFIG_LEDS_QTI_FLASH)
-#include <linux/leds-qti-flash.h>
 #endif
-#if IS_REACHABLE(CONFIG_BACKLIGHT_QCOM_SPMI_WLED)
-#include <linux/leds-qpnp-flash.h>
+#if IS_REACHABLE(CONFIG_LEDS_QTI_FLASH)
+#include <linux/leds-qti-flash.h>
 #endif
 #include <linux/hrtimer.h>
 
@@ -35,16 +33,12 @@
 #include "cam_subdev.h"
 #include "cam_mem_mgr.h"
 #include "cam_sensor_cmn_header.h"
+#include "cam_sensor_util.h"
 #include "cam_soc_util.h"
 #include "cam_debug_util.h"
 #include "cam_sensor_io.h"
 #include "cam_flash_core.h"
 #include "cam_context.h"
-#include "cam_req_mgr_workq.h"
-/* xiaomi add begin */
-#include  "xm_cam_dev_protection.h"
-#include "cam_req_mgr_timer.h"
-/* xiaomi add end */
 
 #define CAMX_FLASH_DEV_NAME "cam-flash-dev"
 
@@ -55,7 +49,9 @@
 #define CAM_FLASH_PACKET_OPCODE_INIT                 0
 #define CAM_FLASH_PACKET_OPCODE_SET_OPS              1
 #define CAM_FLASH_PACKET_OPCODE_NON_REALTIME_SET_OPS 2
-#define CAM_FLASH_WORKQ_NUM_TASK                     1
+#define CAM_FLASH_WORKER_NUM_TASK                    1
+#define CAM_FLASH_PACKET_OPCODE_STREAM_OFF           3
+#define CAM_FLASH_PACKET_OPCODE_INIT_FIRE            4
 
 #define CAM_FLASH_WQ_NAME_SIZE  32
 
@@ -159,6 +155,7 @@ struct cam_flash_frame_setting {
  * @torch_op_current    : Torch operational current
  * @torch_max_current   : Max supported current for LED in torch mode
  * @is_wled_flash       : Detection between WLED/LED flash
+ * @flash_type          : Flash type
  */
 
 struct cam_flash_private_soc {
@@ -171,6 +168,7 @@ struct cam_flash_private_soc {
 	uint32_t     torch_op_current[CAM_FLASH_MAX_LED_TRIGGERS];
 	uint32_t     torch_max_current[CAM_FLASH_MAX_LED_TRIGGERS];
 	bool         is_wled_flash;
+	uint32_t     flash_type;
 };
 
 /**
@@ -181,7 +179,7 @@ struct cam_flash_private_soc {
  * @off_time_ms         : Flash OFF Time in ms
  * @enabled             : Precise Flash enable/disable flag
  * @timer_state         : HR Timer State: INIT/DEINIT
- * @timer_workq         : Start Timer WorkQ
+ * @timer_worker_ctx    : Start Timer worker
  */
 struct precise_flash_ctrl_t {
 	struct hrtimer                       on_timer;
@@ -190,7 +188,7 @@ struct precise_flash_ctrl_t {
 	u64                                  off_time_ms;
 	bool                                 enabled;
 	enum hrtimer_state                   timer_state;
-	struct cam_req_mgr_core_workq        *timer_workq;
+	void                                *timer_worker_ctx;
 };
 
 struct cam_flash_func_tbl {
@@ -228,6 +226,8 @@ struct cam_flash_func_tbl {
  * @io_master_info      : Information about the communication master
  * @i2c_data            : I2C register settings
  * @last_flush_req      : last request to flush
+ * @streamoff_count     : Count to hold the number of times stream off called
+ * @apply_streamoff     : variable to store when to apply stream off
  * @led_cldev_en        : LED Class Device Available
  * @pmic_lcdev          : handle to led class device
  * @pmic_flcdev         : handle to led class device flash
@@ -249,7 +249,7 @@ struct cam_flash_ctrl {
 	uint32_t                            torch_num_sources;
 	struct mutex                        flash_mutex;
 	enum   cam_flash_state              flash_state;
-	uint8_t                             flash_type;
+	uint32_t                             flash_type;
 	bool                                is_regulator_enabled;
 	struct cam_flash_func_tbl           func_tbl;
 	struct led_trigger           *flash_trigger[CAM_FLASH_MAX_LED_TRIGGERS];
@@ -260,14 +260,12 @@ struct cam_flash_ctrl {
 	struct camera_io_master             io_master_info;
 	struct i2c_data_settings            i2c_data;
 	uint32_t                            last_flush_req;
+	uint32_t                            streamoff_count;
+	int32_t                             apply_streamoff;
 	uint32_t                            led_cldev_en;
 	struct led_classdev                *pmic_lcdev[CAM_FLASH_MAX_LED_TRIGGERS];
 	struct led_classdev_flash          *pmic_flcdev[CAM_FLASH_MAX_LED_TRIGGERS];
 	struct precise_flash_ctrl_t         precise_flash;
-	/* xiaomi add begin */
-	struct xm_cam_dev_info              xm_cam_dev_info_data;
-	struct cam_req_mgr_timer            *watchdog;
-	/* xiaomi add end */
 };
 
 int cam_flash_pmic_pkt_parser(struct cam_flash_ctrl *fctrl, void *arg);

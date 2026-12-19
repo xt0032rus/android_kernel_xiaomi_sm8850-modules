@@ -1715,12 +1715,9 @@ static void qts_ts_suspend(struct qts_data *qts_data)
 	}
 	mutex_lock(&qts_data->transition_lock);
 
-	/* xiaomi focaltech powers itself via its panel notifier, no op (stock) */
-	if (qts_data->vendor_ops.suspend) {
-		rc = qts_data->vendor_ops.suspend(qts_data->vendor_data);
-		if (rc)
-			pr_err("suspend failed, rc = %d\n", rc);
-	}
+	rc = qts_data->vendor_ops.suspend(qts_data->vendor_data);
+	if (rc)
+		pr_err("suspend failed, rc = %d\n", rc);
 
 	qts_data->suspended = true;
 	mutex_unlock(&qts_data->transition_lock);
@@ -1741,11 +1738,9 @@ static void qts_ts_resume(struct qts_data *qts_data)
 
 	mutex_lock(&qts_data->transition_lock);
 
-	if (qts_data->vendor_ops.resume) {
-		rc = qts_data->vendor_ops.resume(qts_data->vendor_data);
-		if (rc)
-			pr_err("resume failed, rc = %d\n", rc);
-	}
+	rc = qts_data->vendor_ops.resume(qts_data->vendor_data);
+	if (rc)
+		pr_err("resume failed, rc = %d\n", rc);
 
 	qts_data->suspended = false;
 	mutex_unlock(&qts_data->transition_lock);
@@ -1846,8 +1841,7 @@ static void qts_ts_register_for_panel_events(struct qts_data *qts_data)
 	qts_data->notifier_cookie = cookie;
 }
 
-static int __qts_client_register(struct qts_vendor_data *qts_vendor_data,
-		bool vendor_handles_panel_events)
+int qts_client_register(struct qts_vendor_data *qts_vendor_data)
 {
 	struct qts_data *qts_data;
 	struct device_node *dp;
@@ -1914,8 +1908,7 @@ static int __qts_client_register(struct qts_vendor_data *qts_vendor_data,
 		qts_create_sysfs(qts_data);
 
 	mutex_init(&qts_data->transition_lock);
-	if (!vendor_handles_panel_events)
-		qts_ts_register_for_panel_events(qts_data);
+	qts_ts_register_for_panel_events(qts_data);
 	qts_vendor_data->notifier_cookie = qts_data->notifier_cookie;
 
 #ifdef CONFIG_ARCH_QTI_VM
@@ -1942,17 +1935,7 @@ qts_register_end:
 	mutex_unlock(&qts_data_entries->qts_data_entries_lock);
 	return rc;
 }
-int qts_client_register(struct qts_vendor_data *qts_vendor_data)
-{
-	return __qts_client_register(qts_vendor_data, false);
-}
 EXPORT_SYMBOL(qts_client_register);
-
-int qts_client_register_with_vendor_panel_events(struct qts_vendor_data *qts_vendor_data)
-{
-	return __qts_client_register(qts_vendor_data, true);
-}
-EXPORT_SYMBOL_GPL(qts_client_register_with_vendor_panel_events);
 
 void qts_client_unregister(void)
 {
@@ -2012,25 +1995,6 @@ int qts_trusted_touch_mem_release(void *vendor_data)
 }
 EXPORT_SYMBOL_GPL(qts_trusted_touch_mem_release);
 #endif
-
-struct qts_data *get_qts_data_helper(struct device *dev)
-{
-	u32 idx = 0;
-
-	if (!qts_data_entries)
-		return NULL;
-
-	if (dev && dev->of_node) {
-		if (of_property_read_u32(dev->of_node, "qcom,client_id", &idx))
-			idx = 0;
-	}
-
-	if (idx >= QTS_CLIENT_MAX)
-		return NULL;
-
-	return &qts_data_entries->info[idx];
-}
-EXPORT_SYMBOL(get_qts_data_helper);
 
 MODULE_DESCRIPTION("Qualcomm Technologies, Inc. Touchscreen driver");
 MODULE_LICENSE("GPL");
