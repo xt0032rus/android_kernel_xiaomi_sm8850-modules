@@ -77,13 +77,9 @@ static int dp_altmode_set_usb_dp_mode(struct dp_altmode_private *altmode)
 	}
 
 	while (timeout) {
-		#if (LINUX_VERSION_CODE >= KERNEL_VERSION(6,12,0))
-			rc = dwc3_msm_set_dp_mode(&usb_pdev->dev, altmode->connected,
-					altmode->lanes, altmode->orientation, altmode->svid,
-					altmode->mode, altmode->hpd_state, altmode->hpd_irq);
-		#else
-			rc = dwc3_msm_set_dp_mode(&usb_pdev->dev, altmode->connected, altmode->lanes);
-		#endif
+		rc = dwc3_msm_set_dp_mode(&usb_pdev->dev, altmode->connected,
+					  altmode->lanes);
+
 		if (rc != -EBUSY && rc != -EAGAIN)
 			break;
 
