@@ -31,10 +31,12 @@ const struct device *cam_cpas_get_rsc_dev_for_drv(uint32_t index)
 	const struct device *rsc_dev;
 
 	rsc_dev = rpmh_get_device(CAM_RSC_DRV_IDENTIFIER, index);
-	if (!rsc_dev) {
-		CAM_ERR(CAM_CPAS, "Invalid dev for index: %u", index);
-		return NULL;
+	if (IS_ERR(rsc_dev)) {
+		CAM_ERR(CAM_CPAS, "RSC index %u unavailable: %ld", index, PTR_ERR(rsc_dev));
+		return rsc_dev == ERR_PTR(-ENODEV) ? ERR_PTR(-EPROBE_DEFER) : rsc_dev;
 	}
+	if (!rsc_dev)
+		return ERR_PTR(-EPROBE_DEFER);
 
 	return rsc_dev;
 }

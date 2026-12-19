@@ -480,11 +480,11 @@ static int cam_cpas_parse_mnoc_node(struct cam_cpas *cpas_core,
 				curr_axi_port->applied_bw.vote_type = CAM_CPAS_VOTE_TYPE_DRV;
 				curr_axi_port->cam_rsc_dev =
 					cam_cpas_get_rsc_dev_for_drv(i - CAM_CPAS_PORT_DRV_0);
-				if (!curr_axi_port->cam_rsc_dev) {
+				if (IS_ERR_OR_NULL(curr_axi_port->cam_rsc_dev)) {
 					CAM_ERR(CAM_CPAS,
 						"Port[%s][%d] Failed to get rsc device drv_idx:%d",
 						curr_axi_port->axi_port_name, *mnoc_idx, i);
-					rc = -ENODEV;
+					rc = curr_axi_port->cam_rsc_dev ? PTR_ERR(curr_axi_port->cam_rsc_dev) : -ENODEV;
 					goto err;
 				}
 			}
