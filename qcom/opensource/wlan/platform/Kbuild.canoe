@@ -21,6 +21,10 @@ cnss_utils-y := cnss_utils/cnss_utils.o
 CFLAGS_cnss_utils/cnss_utils.o += -include $(src)/config/canoe/cnss_utils.h
 
 else
+obj-m += cnss_utils.o
+cnss_utils-y := cnss_utils/cnss_utils.o
+CFLAGS_cnss_utils/cnss_utils.o += -include $(src)/config/canoe/cnss_utils.h
+
 obj-m += cnss2.o
 cnss2-y := cnss2/bus.o \
 	cnss2/debug.o \
