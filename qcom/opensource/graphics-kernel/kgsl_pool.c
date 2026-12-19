@@ -399,17 +399,6 @@ void kgsl_pool_free_pages(struct page **pages, unsigned int pcount)
 	}
 }
 
-static int kgsl_pool_get_retry_order(unsigned int order)
-{
-	int i;
-
-	for (i = kgsl_num_pools-1; i > 0; i--)
-		if (order >= kgsl_pools[i].pool_order)
-			return kgsl_pools[i].pool_order;
-
-	return 0;
-}
-
 /*
  * Return true if the pool of specified page size is supported
  * or no pools are supported otherwise return false.
@@ -449,53 +438,18 @@ int kgsl_pool_alloc_page(int *page_size, struct page **pages,
 	struct page *page = NULL;
 	struct page *p = NULL;
 	int order = get_order(*page_size);
-	int pool_idx;
-	size_t size = 0;
 
 	if ((pages == NULL) || pages_len < (*page_size >> PAGE_SHIFT))
 		return -EINVAL;
 
-	/* If the pool is not configured get pages from the system */
-	if (!kgsl_num_pools) {
-		gfp_t gfp_mask = kgsl_gfp_mask(order);
-
-		page = alloc_pages(gfp_mask, order);
-		if (page == NULL) {
-			/* Retry with lower order pages */
-			if (order > 0) {
-				size = PAGE_SIZE << --order;
-				goto eagain;
-
-			} else
-				return -ENOMEM;
-		}
-		trace_kgsl_pool_alloc_page_system(order);
-		goto done;
+	/* A missing base-page pool still permits direct allocation. */
+	if (kgsl_num_pools) {
+		pool = _kgsl_get_pool_from_order(order);
+		if (pool)
+			page = _kgsl_pool_get_page(pool);
+		else if (order)
+			goto retry_smaller;
 	}
-
-	pool = _kgsl_get_pool_from_order(order);
-	if (pool == NULL) {
-		/* Retry with lower order pages */
-		if (order > 0) {
-			size = PAGE_SIZE << kgsl_pool_get_retry_order(order);
-			goto eagain;
-		} else {
-			/*
-			 * Fall back to direct allocation in case
-			 * pool with zero order is not present
-			 */
-			gfp_t gfp_mask = kgsl_gfp_mask(order);
-
-			page = alloc_pages(gfp_mask, order);
-			if (page == NULL)
-				return -ENOMEM;
-			trace_kgsl_pool_alloc_page_system(order);
-			goto done;
-		}
-	}
-
-	pool_idx = kgsl_get_pool_index(order);
-	page = _kgsl_pool_get_page(pool);
 
 	/* Allocate a new page if not allocated from pool */
 	if (page == NULL) {
@@ -503,19 +457,11 @@ int kgsl_pool_alloc_page(int *page_size, struct page **pages,
 
 		page = alloc_pages(gfp_mask, order);
 
-		if (!page) {
-			if (pool_idx > 0) {
-				/* Retry with lower order pages */
-				size = PAGE_SIZE <<
-					kgsl_pools[pool_idx-1].pool_order;
-				goto eagain;
-			} else
-				return -ENOMEM;
-		}
+		if (!page)
+			goto retry_smaller;
 		trace_kgsl_pool_alloc_page_system(order);
 	}
 
-done:
 	kgsl_zero_page(page, order, dev);
 
 	for (j = 0; j < (*page_size >> PAGE_SHIFT); j++) {
@@ -526,9 +472,18 @@ done:
 
 	return pcount;
 
-eagain:
-	trace_kgsl_pool_try_page_lower(get_order(*page_size));
-	*page_size = kgsl_pool_get_page_size(size, ilog2(size));
+retry_smaller:
+	/*
+	 * DT may list the largest pool first. Its array index says nothing
+	 * about the next smaller order. Bound the search below the failed
+	 * order so retries always make progress, down to a single page.
+	 */
+	if (!order)
+		return -ENOMEM;
+
+	trace_kgsl_pool_try_page_lower(order);
+	*page_size = kgsl_pool_get_page_size(*page_size >> 1,
+					     PAGE_SHIFT + order - 1);
 	*align = ilog2(*page_size);
 	return -EAGAIN;
 }
