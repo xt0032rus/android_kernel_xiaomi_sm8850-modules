@@ -192,3 +192,20 @@ obj-m += wsa884x_dlkm.o
 wsa884x_dlkm-y := asoc/codecs/wsa884x/wsa884x.o \
 	asoc/codecs/wsa884x/wsa884x-regmap.o \
 	asoc/codecs/wsa884x/wsa884x-tables.o
+
+# Additional codecs observed in the Myron stock module list.
+obj-m += wcd9378_slave_dlkm.o wcd937x_slave_dlkm.o
+wcd9378_slave_dlkm-y := asoc/codecs/wcd9378/wcd9378-slave.o
+wcd937x_slave_dlkm-y := asoc/codecs/wcd937x/wcd937x_slave.o
+
+obj-m += wcd938x_dlkm.o wcd938x_slave_dlkm.o
+wcd938x_dlkm-y := asoc/codecs/wcd938x/wcd938x.o \
+	asoc/codecs/wcd938x/wcd938x-regmap.o \
+	asoc/codecs/wcd938x/wcd938x-tables.o \
+	asoc/codecs/wcd938x/wcd938x-mbhc.o
+wcd938x_slave_dlkm-y := asoc/codecs/wcd938x/wcd938x-slave.o
+
+obj-m += swr_dmic_dlkm.o wsa885x_i2c_dlkm.o simple_amp_dlkm.o
+swr_dmic_dlkm-y := asoc/codecs/swr-dmic.o
+wsa885x_i2c_dlkm-y := asoc/codecs/wsa885x-i2c.o
+simple_amp_dlkm-y := asoc/codecs/sdca/simple-amp.o
