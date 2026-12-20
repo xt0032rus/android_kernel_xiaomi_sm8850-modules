@@ -40,3 +40,10 @@ obj-m += qce50_dlkm.o
 qce50_dlkm-y := crypto-qti/qce50.o
 obj-m += qcedev-mod_dlkm.o
 qcedev-mod_dlkm-y := crypto-qti/qcedev.o crypto-qti/qcedev_smmu.o crypto-qti/compat_qcedev.o
+
+# Additional secure-world interfaces used by Myron.
+obj-m += tz_log_dlkm.o qcrypto-msm_dlkm.o qrng_dlkm.o tmecom-intf_dlkm.o
+tz_log_dlkm-y := tz_log/tz_log.o
+qcrypto-msm_dlkm-y := crypto-qti/qcrypto.o
+qrng_dlkm-y := qrng/msm_rng.o
+tmecom-intf_dlkm-y := tmecom/tmelog.o tmecom/tmecom.o

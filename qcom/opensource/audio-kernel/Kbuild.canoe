@@ -210,3 +210,6 @@ swr_dmic_dlkm-y := asoc/codecs/swr-dmic.o
 wsa885x_i2c_dlkm-y := asoc/codecs/wsa885x-i2c.o
 simple_amp_dlkm-y := asoc/codecs/sdca/simple-amp.o \
 	asoc/codecs/sdca/simple-amp-regdump.o asoc/codecs/sdca/wsa8855-xu.o
+
+obj-m += qmp_dlkm.o
+qmp_dlkm-y := asoc/codecs/qmp1000/qmp-dmic.o asoc/codecs/qmp1000/qmp-aggregator.o
