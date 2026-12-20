@@ -68,7 +68,7 @@
 #include <linux/time64.h>
 //#include <linux/string.h>
 #include "focaltech_common.h"
-#include "../../xiaomi/xiaomi_touch.h"
+#include "../xiaomi/xiaomi_touch.h"
 #include "./focaltech_test/focaltech_test_ini.h"
 #include "../qts/qts_core.h"
 
