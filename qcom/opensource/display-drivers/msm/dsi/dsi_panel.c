@@ -528,9 +528,8 @@ int dsi_panel_power_on(struct dsi_panel *panel, bool is_cont_splash)
 	}
 #ifdef MI_DISPLAY_MODIFY
 #ifdef CONFIG_VIS_DISPLAY_V1
-	if ((mi_get_panel_id(panel->mi_cfg.mi_panel_id) == P11U_PANEL_PA ||
-	     mi_get_panel_id(panel->mi_cfg.mi_panel_id) == ATHENS_PANEL_PA ||
-	     mi_get_panel_id(panel->mi_cfg.mi_panel_id) == SONGYUAN_PANEL_PA) && is_mi_dev_support_nova())
+	if (mi_get_panel_id(panel->mi_cfg.mi_panel_id) == P11U_PANEL_PA &&
+	    is_mi_dev_support_nova())
 		vis_dsi_cmd_send(EN_DSI_CMD_POWER_ON, 0, NULL);
 #endif
 	if (panel->lp11_init)
@@ -649,9 +648,8 @@ int dsi_panel_power_off(struct dsi_panel *panel)
 	}
 #endif
 #ifdef CONFIG_VIS_DISPLAY_V1
-	if ((mi_get_panel_id(panel->mi_cfg.mi_panel_id) == P11U_PANEL_PA ||
-	     mi_get_panel_id(panel->mi_cfg.mi_panel_id) == ATHENS_PANEL_PA ||
-	     mi_get_panel_id(panel->mi_cfg.mi_panel_id) == SONGYUAN_PANEL_PA) && is_mi_dev_support_nova())
+	if (mi_get_panel_id(panel->mi_cfg.mi_panel_id) == P11U_PANEL_PA &&
+	    is_mi_dev_support_nova())
 		vis_dsi_cmd_send(EN_DSI_CMD_POWER_OFF, 0, NULL);
 #endif
 
