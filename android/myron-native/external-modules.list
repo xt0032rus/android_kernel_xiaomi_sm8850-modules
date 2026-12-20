@@ -21,3 +21,12 @@ qcom/opensource/eva-kernel
 qcom/opensource/wlan/platform
 qcom/opensource/bt-kernel
 qcom/opensource/wlan/qcacld-3.0
+qcom/opensource/video-driver
+qcom/opensource/datarmnet-ext/aps
+qcom/opensource/datarmnet-ext/offload
+qcom/opensource/datarmnet-ext/perf_tether
+qcom/opensource/datarmnet-ext/sch
+qcom/opensource/datarmnet-ext/wlan
+qcom/opensource/touch-drivers/focaltech_touch_3683
+qcom/opensource/touch-drivers/xiaomi
+qcom/opensource/touch-drivers/qts

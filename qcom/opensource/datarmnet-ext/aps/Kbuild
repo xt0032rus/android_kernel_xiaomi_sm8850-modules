@@ -4,3 +4,6 @@ ccflags-y := -I$(RMNET_CORE_INC_DIR) \
 rmnet_aps-y := \
         rmnet_aps_main.o \
 	rmnet_aps_genl.o
+
+# Local Android UAPI headers for external builds.
+ccflags-y += -I$(src) -I$(src)/include -I$(srctree)

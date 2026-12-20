@@ -7,3 +7,6 @@ rmnet_wlan-y := \
 	rmnet_wlan_stats.o \
 	rmnet_wlan_fragment.o \
 	rmnet_wlan_connection.o
+
+# Local Android UAPI headers for external builds.
+ccflags-y += -I$(src) -I$(src)/include -I$(srctree)
