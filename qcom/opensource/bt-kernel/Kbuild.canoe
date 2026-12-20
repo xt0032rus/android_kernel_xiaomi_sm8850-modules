@@ -35,3 +35,9 @@ CFLAGS_soundwire/btfm_swr_slave.o += -DCONFIG_MSM_BT_POWER -DCONFIG_I2C_RTC6226_
 obj-m += spi_cnss_proto.o
 spi_cnss_proto-y := spi/spi_cnss_proto.o
 ccflags-y += -I$(src)/spi -I$(src)/spi/include
+
+obj-m += btfm_slim_codec.o radio-i2c-rtc6226-qca.o
+btfm_slim_codec-y := slimbus/btfm_slim.o slimbus/btfm_slim_hw_interface.o slimbus/btfm_slim_slave.o
+radio-i2c-rtc6226-qca-y := rtc6226/radio-rtc6226-i2c.o rtc6226/radio-rtc6226-common.o
+ccflags-y += -I$(src)/slimbus -I$(src)/rtc6226 -I$(src)/include
+ccflags-y += -DCONFIG_SLIM_BTFM_CODEC -DCONFIG_BTFM_CODEC -DCONFIG_MSM_BT_POWER -DCONFIG_I2C_RTC6226_QCA -DCONFIG_SPI_CNSS_PROTO
