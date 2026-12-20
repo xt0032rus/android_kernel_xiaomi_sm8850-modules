@@ -208,4 +208,5 @@ wcd938x_slave_dlkm-y := asoc/codecs/wcd938x/wcd938x-slave.o
 obj-m += swr_dmic_dlkm.o wsa885x_i2c_dlkm.o simple_amp_dlkm.o
 swr_dmic_dlkm-y := asoc/codecs/swr-dmic.o
 wsa885x_i2c_dlkm-y := asoc/codecs/wsa885x-i2c.o
-simple_amp_dlkm-y := asoc/codecs/sdca/simple-amp.o
+simple_amp_dlkm-y := asoc/codecs/sdca/simple-amp.o \
+	asoc/codecs/sdca/simple-amp-regdump.o asoc/codecs/sdca/wsa8855-xu.o
