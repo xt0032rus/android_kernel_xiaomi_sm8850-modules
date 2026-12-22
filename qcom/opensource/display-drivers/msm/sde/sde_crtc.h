@@ -564,6 +564,7 @@ struct sde_crtc {
 	struct kernfs_node *vsync_event_sf;
 	struct kernfs_node *retire_frame_event_sf;
 	bool enabled;
+	bool vblank_max_configured;
 
 	struct list_head cp_feature_list;
 	struct list_head cp_active_list;
