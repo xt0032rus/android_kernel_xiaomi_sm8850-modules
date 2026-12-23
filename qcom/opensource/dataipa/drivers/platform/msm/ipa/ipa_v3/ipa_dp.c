@@ -2454,7 +2454,7 @@ int ipa_tx_dp(enum ipa_client_type dst, struct sk_buff *skb,
 	if (atomic_read(&ipa3_ctx->is_suspend_mode_enabled)) {
 		atomic_set(&ipa3_ctx->is_suspend_mode_enabled, 0);
 		type = ipa3_get_client_by_pipe(src_ep_idx);
-		IPAERR("Client %s woke up the system\n", ipa_clients_strings[type]);
+		IPADBG_LOW("Client %s woke up the system\n", ipa_clients_strings[type]);
 	}
 
 	sys = ipa3_ctx->ep[src_ep_idx].sys;
@@ -4093,7 +4093,7 @@ begin:
 		if (atomic_read(&ipa3_ctx->is_suspend_mode_enabled)) {
 			atomic_set(&ipa3_ctx->is_suspend_mode_enabled, 0);
 			type = ipa3_get_client_by_pipe(status.endp_src_idx);
-			IPAERR("Client %s woke up the system\n", ipa_clients_strings[type]);
+			IPADBG_LOW("Client %s woke up the system\n", ipa_clients_strings[type]);
 
 			if (skb && skb->dev)
 				devname = skb->dev->name;
