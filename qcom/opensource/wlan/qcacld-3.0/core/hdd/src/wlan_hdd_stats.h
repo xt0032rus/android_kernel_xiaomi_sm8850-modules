@@ -260,12 +260,14 @@ static const struct index_he_data_rate_type supported_he_mcs_rate_nss2[] = {
  * @supported_VHT80_rate: VHT80 rate
  * @supported_VHT40_rate: VHT40 rate
  * @supported_VHT20_rate: VHT20 rate
+ * @supported_VHT160_rate: VHT160 rate
  */
 struct index_vht_data_rate_type {
 	uint8_t beacon_rate_index;
 	uint16_t supported_VHT80_rate[2];
 	uint16_t supported_VHT40_rate[2];
 	uint16_t supported_VHT20_rate[2];
+	uint16_t supported_VHT160_rate[2];
 };
 
 /**

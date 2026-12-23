@@ -175,36 +175,36 @@ static const struct index_data_rate_type supported_mcs_rate_nss2[] = {
 
 /* MCS Based VHT rate table MCS parameters with Nss = 1*/
 static const struct index_vht_data_rate_type supported_vht_mcs_rate_nss1[] = {
-/* MCS  L80    S80     L40   S40    L20   S40*/
-	{0, {293, 325}, {135, 150}, {65, 72} },
-	{1, {585, 650}, {270, 300}, {130, 144} },
-	{2, {878, 975}, {405, 450}, {195, 217} },
-	{3, {1170, 1300}, {540, 600}, {260, 289} },
-	{4, {1755, 1950}, {810, 900}, {390, 433} },
-	{5, {2340, 2600}, {1080, 1200}, {520, 578} },
-	{6, {2633, 2925}, {1215, 1350}, {585, 650} },
-	{7, {2925, 3250}, {1350, 1500}, {650, 722} },
-	{8, {3510, 3900}, {1620, 1800}, {780, 867} },
-	{9, {3900, 4333}, {1800, 2000}, {780, 867} },
-	{10, {4388, 4875}, {2025, 2250}, {975, 1083} },
-	{11, {4875, 5417}, {2250, 2500}, {1083, 1203} }
+/* MCS  L80/S80, L40/S40, L20/S20, L160/S160 */
+	{0, {293, 325}, {135, 150}, {65, 72}, {585, 650} },
+	{1, {585, 650}, {270, 300}, {130, 144}, {1170, 1300} },
+	{2, {878, 975}, {405, 450}, {195, 217}, {1755, 1950} },
+	{3, {1170, 1300}, {540, 600}, {260, 289}, {2340, 2600} },
+	{4, {1755, 1950}, {810, 900}, {390, 433}, {3510, 3900} },
+	{5, {2340, 2600}, {1080, 1200}, {520, 578}, {4680, 5200} },
+	{6, {2633, 2925}, {1215, 1350}, {585, 650}, {5265, 5850} },
+	{7, {2925, 3250}, {1350, 1500}, {650, 722}, {5850, 6500} },
+	{8, {3510, 3900}, {1620, 1800}, {780, 867}, {7020, 7800} },
+	{9, {3900, 4333}, {1800, 2000}, {780, 867}, {7800, 8667} },
+	{10, {4388, 4875}, {2025, 2250}, {975, 1083}, {8775, 9750} },
+	{11, {4875, 5417}, {2250, 2500}, {1083, 1203}, {9750, 10833} }
 };
 
 /*MCS parameters with Nss = 2*/
 static const struct index_vht_data_rate_type supported_vht_mcs_rate_nss2[] = {
-/* MCS  L80    S80     L40   S40    L20   S40*/
-	{0, {585, 650}, {270, 300}, {130, 144} },
-	{1, {1170, 1300}, {540, 600}, {260, 289} },
-	{2, {1755, 1950}, {810, 900}, {390, 433} },
-	{3, {2340, 2600}, {1080, 1200}, {520, 578} },
-	{4, {3510, 3900}, {1620, 1800}, {780, 867} },
-	{5, {4680, 5200}, {2160, 2400}, {1040, 1156} },
-	{6, {5265, 5850}, {2430, 2700}, {1170, 1300} },
-	{7, {5850, 6500}, {2700, 3000}, {1300, 1444} },
-	{8, {7020, 7800}, {3240, 3600}, {1560, 1733} },
-	{9, {7800, 8667}, {3600, 4000}, {1730, 1920} },
-	{10, {8775, 9750}, {4050, 4500}, {1950, 2167} },
-	{11, {9750, 10833}, {4500, 5000}, {2167, 2407} }
+/* MCS  L80/S80, L40/S40, L20/S20, L160/S160 */
+	{0, {585, 650}, {270, 300}, {130, 144}, {1170, 1300} },
+	{1, {1170, 1300}, {540, 600}, {260, 289}, {2340, 2600} },
+	{2, {1755, 1950}, {810, 900}, {390, 433}, {3510, 3900} },
+	{3, {2340, 2600}, {1080, 1200}, {520, 578}, {4680, 5200} },
+	{4, {3510, 3900}, {1620, 1800}, {780, 867}, {7020, 7800} },
+	{5, {4680, 5200}, {2160, 2400}, {1040, 1156}, {9360, 10400} },
+	{6, {5265, 5850}, {2430, 2700}, {1170, 1300}, {10530, 11700} },
+	{7, {5850, 6500}, {2700, 3000}, {1300, 1444}, {11700, 13000} },
+	{8, {7020, 7800}, {3240, 3600}, {1560, 1733}, {14040, 15600} },
+	{9, {7800, 8667}, {3600, 4000}, {1730, 1920}, {15600, 17333} },
+	{10, {8775, 9750}, {4050, 4500}, {1950, 2167}, {17550, 19500} },
+	{11, {9750, 10833}, {4500, 5000}, {2167, 2407}, {19500, 21667} }
 };
 
 /*array index points to MCS and array value points respective rssi*/
@@ -6433,7 +6433,9 @@ static void hdd_get_max_rate_vht(struct hdd_station_info *stainfo,
 		 &supported_vht_mcs_rate_nss1 :
 		 &supported_vht_mcs_rate_nss2);
 
-	if (rate_flags & TX_RATE_VHT80)
+	if (rate_flags & TX_RATE_VHT160)
+		mode = 3;
+	else if (rate_flags & TX_RATE_VHT80)
 		mode = 2;
 	else if (rate_flags & TX_RATE_VHT40)
 		mode = 1;
@@ -6441,7 +6443,7 @@ static void hdd_get_max_rate_vht(struct hdd_station_info *stainfo,
 		mode = 0;
 
 	if (rate_flags &
-	    (TX_RATE_VHT20 | TX_RATE_VHT40 | TX_RATE_VHT80)) {
+	    (TX_RATE_VHT20 | TX_RATE_VHT40 | TX_RATE_VHT80 | TX_RATE_VHT160)) {
 		vht_max_mcs =
 			(enum data_rate_11ac_max_mcs)
 			(stainfo->tx_mcs_map & DATA_RATE_11AC_MCS_MASK);
@@ -6482,7 +6484,15 @@ static void hdd_get_max_rate_vht(struct hdd_station_info *stainfo,
 				mcsidx = stats->tx_rate.mcs;
 		}
 
-		if (rate_flags & TX_RATE_VHT80)
+		if (mcsidx >= ARRAY_SIZE(supported_vht_mcs_rate_nss1)) {
+			*maxrate = 0;
+			*max_mcs_idx = INVALID_MCS_IDX;
+			return;
+		}
+		if (rate_flags & TX_RATE_VHT160)
+			tmprate =
+		    supported_vht_mcs_rate[mcsidx].supported_VHT160_rate[flag];
+		else if (rate_flags & TX_RATE_VHT80)
 			tmprate =
 		    supported_vht_mcs_rate[mcsidx].supported_VHT80_rate[flag];
 		else if (rate_flags & TX_RATE_VHT40)
@@ -7129,6 +7139,11 @@ static uint32_t hdd_get_rate_flags_ht(uint32_t rate,
 	struct index_data_rate_type *mcs_rate;
 	uint32_t flags = 0;
 
+	if (nss < 1 || nss > 2 || mcs >= ARRAY_SIZE(supported_mcs_rate_nss1)) {
+		hdd_err("Unsupported HT rate nss %d mcs %d", nss, mcs);
+		return flags;
+	}
+
 	mcs_rate = (struct index_data_rate_type *)
 		((nss == 1) ? &supported_mcs_rate_nss1 :
 		 &supported_mcs_rate_nss2);
@@ -7161,44 +7176,68 @@ static uint32_t hdd_get_rate_flags_ht(uint32_t rate,
  *
  * Return: rate flags for success, 0 on failure.
  */
-static uint32_t hdd_get_rate_flags_vht(uint32_t rate,
-				       uint8_t nss,
-				       uint8_t mcs)
+static uint32_t hdd_get_rate_flags_vht(uint32_t rate, uint8_t nss,
+				       uint8_t *mcs)
 {
-	struct index_vht_data_rate_type *mcs_rate;
-	uint32_t flags = 0;
+	const struct index_vht_data_rate_type *table;
+	uint32_t found_flags = 0;
+	int found_mcs = -1;
+	int i, gi;
 
-	if (mcs >= ARRAY_SIZE(supported_vht_mcs_rate_nss1)) {
-		hdd_err("Invalid mcs index %d", mcs);
-		return flags;
+	if (nss < 1 || nss > 2 || *mcs >= ARRAY_SIZE(supported_vht_mcs_rate_nss1)) {
+		hdd_err("Unsupported VHT rate nss %d mcs %d", nss, *mcs);
+		return 0;
 	}
 
-	mcs_rate = (struct index_vht_data_rate_type *)
-		((nss == 1) ?
-		 &supported_vht_mcs_rate_nss1 :
-		 &supported_vht_mcs_rate_nss2);
+	table = nss == 1 ? supported_vht_mcs_rate_nss1 :
+			   supported_vht_mcs_rate_nss2;
 
-	if (rate == mcs_rate[mcs].supported_VHT80_rate[0]) {
-		flags |= TX_RATE_VHT80;
-	} else if (rate == mcs_rate[mcs].supported_VHT80_rate[1]) {
-		flags |= TX_RATE_VHT80;
-		flags |= TX_RATE_SGI;
-	} else if (rate == mcs_rate[mcs].supported_VHT40_rate[0]) {
-		flags |= TX_RATE_VHT40;
-	} else if (rate == mcs_rate[mcs].supported_VHT40_rate[1]) {
-		flags |= TX_RATE_VHT40;
-		flags |= TX_RATE_SGI;
-	} else if (rate == mcs_rate[mcs].supported_VHT20_rate[0]) {
-		flags |= TX_RATE_VHT20;
-	} else if (rate == mcs_rate[mcs].supported_VHT20_rate[1]) {
-		flags |= TX_RATE_VHT20;
-		flags |= TX_RATE_SGI;
-	} else {
-		hdd_err("invalid params rate %d nss %d mcs %d",
-			rate, nss, mcs);
+	/*
+	 * Firmware can report a rate and rate code from different samples.
+	 * Prefer the reported MCS when it matches, then accept only an
+	 * unambiguous exact match within the same number of streams.
+	 */
+	for (i = -1; i < (int)ARRAY_SIZE(supported_vht_mcs_rate_nss1); i++) {
+		int index = i < 0 ? *mcs : i;
+		uint32_t flags = 0;
+
+		if (i >= 0 && index == *mcs)
+			continue;
+		for (gi = 0; gi < 2; gi++) {
+			uint32_t sgi = gi ? TX_RATE_SGI : 0;
+
+			if (rate == table[index].supported_VHT160_rate[gi])
+				flags |= TX_RATE_VHT160 | sgi;
+			if (rate == table[index].supported_VHT80_rate[gi])
+				flags |= TX_RATE_VHT80 | sgi;
+			if (rate == table[index].supported_VHT40_rate[gi])
+				flags |= TX_RATE_VHT40 | sgi;
+			if (rate == table[index].supported_VHT20_rate[gi])
+				flags |= TX_RATE_VHT20 | sgi;
+		}
+		if (!flags)
+			continue;
+		/* Multiple widths or guard intervals cannot be resolved safely. */
+		if ((flags & (TX_RATE_VHT20 | TX_RATE_VHT40 |
+			      TX_RATE_VHT80 | TX_RATE_VHT160)) &
+		    ((flags & (TX_RATE_VHT20 | TX_RATE_VHT40 |
+			       TX_RATE_VHT80 | TX_RATE_VHT160)) - 1))
+			continue;
+		if (i < 0)
+			return flags;
+		if (found_mcs >= 0 && (found_mcs != index || found_flags != flags)) {
+			hdd_debug("Ambiguous VHT rate %d nss %d", rate, nss);
+			return 0;
+		}
+		found_mcs = index;
+		found_flags = flags;
 	}
-
-	return flags;
+	if (found_mcs >= 0) {
+		*mcs = found_mcs;
+		return found_flags;
+	}
+	hdd_debug("Unmatched VHT rate %d nss %d mcs %d", rate, nss, *mcs);
+	return 0;
 }
 
 /**
@@ -7227,8 +7266,9 @@ static uint32_t hdd_get_rate_flags_he(uint32_t rate,
 	uint8_t gi_index_max = 3;
 	uint32_t he_rate;
 
-	if (mcs >= ARRAY_SIZE(supported_he_mcs_rate_nss1)) {
-		hdd_err("Invalid mcs index %d", mcs);
+	if (nss < 1 || nss > 2 ||
+	    mcs >= ARRAY_SIZE(supported_he_mcs_rate_nss1)) {
+		hdd_err("Unsupported HE rate nss %d mcs %d", nss, mcs);
 		return flags;
 	}
 	mcs_rate = (struct index_he_data_rate_type *)
@@ -7300,18 +7340,18 @@ rate_found:
 static uint32_t hdd_get_rate_flags(uint32_t rate,
 				   uint8_t mode,
 				   uint8_t nss,
-				   uint8_t mcs,
+				   uint8_t *mcs,
 				   enum txrate_gi *gi,
 				   uint8_t *dcm)
 {
 	uint32_t flags = 0;
 
 	if (mode == DOT11_N)
-		flags = hdd_get_rate_flags_ht(rate, nss, mcs);
+		flags = hdd_get_rate_flags_ht(rate, nss, *mcs);
 	else if (mode == DOT11_AC)
 		flags = hdd_get_rate_flags_vht(rate, nss, mcs);
 	else if (mode == DOT11_AX)
-		flags = hdd_get_rate_flags_he(rate, nss, mcs, gi, dcm);
+		flags = hdd_get_rate_flags_he(rate, nss, *mcs, gi, dcm);
 
 	return flags;
 }
@@ -7337,7 +7377,7 @@ void wlan_hdd_fill_rate_info(struct hdd_fw_txrx_stats *txrx_stats,
 	flags = hdd_get_rate_flags(txrx_stats->tx_rate.rate / 100,
 				   txrx_stats->tx_rate.mode,
 				   txrx_stats->tx_rate.nss,
-				   txrx_stats->tx_rate.mcs,
+				   &txrx_stats->tx_rate.mcs,
 				   &txrx_stats->tx_rate.gi,
 				   &txrx_stats->tx_rate.dcm);
 
@@ -7356,20 +7396,23 @@ void wlan_hdd_fill_rate_info(struct hdd_fw_txrx_stats *txrx_stats,
 	txrx_stats->rx_rate.rate = peer_info->rx_rate;
 	rate_code = peer_info->rx_rate_code;
 
+	txrx_stats->rx_rate.version = WMI_GET_HW_RATECODE_VERSION(rate_code);
 	txrx_stats->rx_rate.mode = WMI_GET_HW_RATECODE_PREAM_V1(rate_code);
 	txrx_stats->rx_rate.nss = WMI_GET_HW_RATECODE_NSS_V1(rate_code) + 1;
 	txrx_stats->rx_rate.mcs = WMI_GET_HW_RATECODE_RATE_V1(rate_code);
+	txrx_stats->rx_rate.bw = WMI_GET_HW_RATECODE_BW_V1(rate_code);
+	txrx_stats->rx_rate.gi = WMI_GET_HW_RATECODE_GI_V1(rate_code);
 
 	flags = hdd_get_rate_flags(txrx_stats->rx_rate.rate / 100,
 				   txrx_stats->rx_rate.mode,
 				   txrx_stats->rx_rate.nss,
-				   txrx_stats->rx_rate.mcs,
-				   &txrx_stats->tx_rate.gi,
-				   &txrx_stats->tx_rate.dcm);
+				   &txrx_stats->rx_rate.mcs,
+				   &txrx_stats->rx_rate.gi,
+				   &txrx_stats->rx_rate.dcm);
 
 	txrx_stats->rx_rate.rate_flags = flags;
 
-	hdd_info("rx: mode %d nss %d mcs %d rate_flags %x flags %x",
+	hdd_debug("rx: mode %d nss %d mcs %d rate_flags %x flags %x",
 		 txrx_stats->rx_rate.mode,
 		 txrx_stats->rx_rate.nss,
 		 txrx_stats->rx_rate.mcs,
