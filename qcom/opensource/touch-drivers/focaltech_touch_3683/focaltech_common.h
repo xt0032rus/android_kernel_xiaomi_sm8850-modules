@@ -205,7 +205,7 @@ do { \
 	ktime_get_real_ts64(&tv); \
 	local_time = (u32)(tv.tv_sec - (sys_tz.tz_minuteswest * 60)); \
 	rtc_time64_to_tm(local_time, &tm); \
-	pr_err("[TP-Driver][%02d:%02d:%02d.%03zu] [FTS_TS/I] %s %d: " fmt, tm.tm_hour, tm.tm_min, tm.tm_sec, tv.tv_nsec/1000000, __func__, __LINE__, ##args); \
+	pr_info("[TP-Driver][%02d:%02d:%02d.%03zu] [FTS_TS/I] %s %d: " fmt, tm.tm_hour, tm.tm_min, tm.tm_sec, tv.tv_nsec/1000000, __func__, __LINE__, ##args); \
 } while(0)
 
 #define FTS_ERROR(fmt, args...) \
